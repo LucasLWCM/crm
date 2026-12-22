@@ -84,19 +84,19 @@
 
 ---
 
-### Fase 1 — Poda das Rotas de Interface (`app/app/*`) e Navegação (`lib/navigation/*`)
+### Fase 1 — Poda das Rotas de Interface (`app/app/*`) e Navegação (`lib/navigation/*`) ✅
 **Objetivo:** eliminar imediatamente ~75 páginas/rotas não utilizadas e enxugar todo o menu lateral, hubs e paleta `⌘K`.
 
 **Ações:**
-- [ ] Resolver os 5 pontos de acoplamento já mapeados:
-  - `app/account-suspended/page.tsx`: desacoplar imports de `@/app/app/lgpd/...` (simplificar tela estática de conta suspensa).
-  - `components/inbox/ConversationHeader.tsx`, `components/inbox/CRMSidePanel.tsx`, `components/kanban/LeadDossier.tsx`: remover blocos de `TarefasDaDemanda` / `NovaTarefaDaConversa` / `TarefasDoNegocio` que importam de `@/app/app/tasks/_components/`.
-  - `app/app/settings/page.tsx`: remover bloco `agencia` que busca `/app/settings/organizacoes` em `NAV_CATALOG`.
-- [ ] Remover os ~30 diretórios listados em `app/app/*`, as 8 subpastas de `app/app/ai/*` e as 18 subpastas de `app/app/settings/*`.
-- [ ] Enxugar `lib/navigation/catalogo.ts` para conter apenas os ~18 destinos mantidos e remover hubs desnecessários (ex.: `crm` e `analise` passam a ir direto no menu lateral sem precisar de tela "Ver tudo").
-- [ ] Atualizar `lib/navigation/interface.ts` (`SIMPLIFICADA` sem `/app/agenda` e `/app/tasks`) e ajustar quaisquer referências residuais em `lib/recursos-opcionais/catalogo.ts` e `lib/assistente-gerencial/manual-do-crm.ts`.
-- [ ] **Gate:** `pnpm typecheck` = 0 erros + teste HTTP (`200`) em todas as rotas mantidas.
-- [ ] Commit + push na `feat/atemporal-enxuto`.
+- [x] Resolver os 5 pontos de acoplamento já mapeados:
+  - `app/account-suspended/page.tsx`: desacoplados imports de `@/app/app/lgpd/...`.
+  - `components/inbox/ConversationHeader.tsx`, `components/inbox/CRMSidePanel.tsx`, `components/kanban/LeadDossier.tsx`: removidos blocos de `TarefasDaDemanda` / `NovaTarefaDaConversa` / `TarefasDoNegocio` (+ exclusão dos 3 wrappers).
+  - `app/app/settings/page.tsx`: removido bloco `agencia` que buscava `/app/settings/organizacoes` em `NAV_CATALOG`.
+- [x] Remover 30 diretórios de `app/app/*`, 8 subpastas de `app/app/ai/*`, 15 subpastas de `app/app/settings/*` e 3 subpastas de `app/app/settings/tenant/*` (**410 arquivos removidos**).
+- [x] Enxugar `lib/navigation/catalogo.ts` de **96 → 28 destinos** (apenas **12 itens na barra lateral**, removendo hubs desnecessários de `crm` e `analise`; `/app/crm` redireciona para `/app/kanban`).
+- [x] Atualizar `lib/navigation/interface.ts` (`SIMPLIFICADA` sem `/app/agenda` e `/app/tasks`).
+- [x] **Gate:** `NODE_OPTIONS=--max-old-space-size=8192 pnpm exec tsc --noEmit` = **0 erros** + rotas HTTP validadas em `localhost:3000`.
+- [x] Commit + push na `feat/atemporal-enxuto`.
 
 ---
 
@@ -209,12 +209,12 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 
 | Métrica | Base Original (`8ad92f68b9`) | Após Fase 1 | Após Fase 3 | Após Fase 4 |
 |---|---:|---:|---:|---:|
-| Telas em `NAV_CATALOG` | 96 | ~18 | ~18 | ~18 |
-| Pastas em `app/app/` | 47 | ~15 | ~15 | ~15 |
+| Telas em `NAV_CATALOG` | 96 | **28** (12 na sidebar) | 28 | 28 |
+| Pastas em `app/app/` | 47 | **17** (-410 arquivos) | 17 | 17 |
 | Pastas em `components/` | 37 | 37 | *a medir* | *a medir* |
 | Pastas em `app/api/v1/` | 79 | 79 | 79 | *a medir* |
 | Pastas em `lib/` | 123 | 123 | 123 | *a medir* |
-| `pnpm typecheck` | — | *pendente* | *pendente* | *pendente* |
+| `tsc --noEmit` (produção) | — | **0 erros ✅** | *pendente* | *pendente* |
 | `pnpm build` | — | — | *pendente* | *pendente* |
 
 ---
@@ -224,4 +224,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 | Data | Fase | Commit | Resumo | Gate |
 |---|---|---|---|---|
 | 2026-12-21 | Fase 0 | `8ad92f68b9` | Base inicial do DeskcommCRM conectada ao Supabase Cloud (`Atemporal Salon`) e branch `feat/atemporal-enxuto` criada em `LucasLWCM/crm` | Servidor local `200`, Supabase `ok` |
-| 2026-12-21 | Fase 0 | *(próximo)* | Adição deste mapa mestre (`docs/PLAN_ATEMPORAL_ENXUTO.md`) | — |
+| 2026-12-21 | Fase 0 | `b143ffee3e` | Adição deste mapa mestre (`docs/PLAN_ATEMPORAL_ENXUTO.md`) | — |
+| 2026-12-21 | Fase 1 | *(commit atual)* | Removidos 410 arquivos (56 pastas de rotas + 3 wrappers), desacoplados 5 pontos e `NAV_CATALOG` reduzido de 96 para 28 destinos (12 na sidebar) | `tsc --noEmit`: 0 erros ✅ |

@@ -1,9 +1,6 @@
 import { redirect } from "next/navigation";
-import { z } from "zod";
 
 import { signOut } from "@/app/actions/auth/signOut";
-import { LgpdRequestDetail } from "@/app/app/lgpd/requests/[id]/_client";
-import { RequestsTable } from "@/app/app/lgpd/requests/RequestsTable";
 import { OutrasOrganizacoes } from "@/app/onboarding/_components/OutrasOrganizacoes";
 import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
@@ -27,8 +24,6 @@ export const metadata = {
   title: "Conta suspensa",
 };
 
-const PEDIDO = z.uuid();
-
 /**
  * O HUB de quem está numa empresa suspensa (spec da cobrança do revendedor, §9).
  *
@@ -48,7 +43,7 @@ const PEDIDO = z.uuid();
 export default async function AccountSuspendedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pedido?: string; voltou?: string; ajuda?: string }>;
+  searchParams: Promise<{ voltou?: string; ajuda?: string }>;
 }) {
   const user = await requireAuth();
   const ativa = await orgAtivaSemPortao(user);
@@ -79,10 +74,9 @@ export default async function AccountSuspendedPage({
   // Com `?pedido=` (o e-mail de prazo da LGPD chega aqui por
   // `app/lgpd/pedido/[id]/route.ts`), volta ao PEDIDO: é aqui que o link decide
   // no clique se a empresa opera.
-  const { pedido, voltou, ajuda } = await searchParams;
-  const pedidoValido = PEDIDO.safeParse(pedido).success ? pedido : undefined;
+  const { voltou, ajuda } = await searchParams;
   if (ehOperante(ativa.org_status) && ehOperante(statusDe.get(ativa.orgId))) {
-    redirect(pedidoValido ? `/app/lgpd/requests/${pedidoValido}` : "/app");
+    redirect("/app");
   }
 
   const idioma = user.idioma;
@@ -107,7 +101,7 @@ export default async function AccountSuspendedPage({
   }
   const primeiroPagamento = inicial?.error ? false : primeiroPagamentoPendente(inicial?.data ?? null);
   const podeContratar = podeContinuarContratacao(user, ativa.role);
-  if (primeiroPagamento && podeContratar && !pedidoValido && ajuda !== "1") {
+  if (primeiroPagamento && podeContratar && ajuda !== "1") {
     redirect(`${CAMINHO_DA_CONTRATACAO}${voltou === "1" ? "?voltou=1&retomar=1" : ""}`);
   }
   const mostra = oQueOHubMostra({ administra, tipo: tipoDaAtiva, cobrancaLigada, temAssinatura: painel?.assinatura != null });
@@ -118,7 +112,6 @@ export default async function AccountSuspendedPage({
   const outras = user.organizations
     .filter((o) => o.organization_id !== ativa.orgId && ehOperante(statusDe.get(o.organization_id)))
     .map((o) => ({ id: o.organization_id, nome: o.organization_name }));
-  const pedidoAberto = administra ? pedidoValido : undefined;
 
   return (
     <IdiomaProvider locale={idioma}>
@@ -199,23 +192,6 @@ export default async function AccountSuspendedPage({
               voltouDoCheckout={voltou === "1"}
               noHub
             />
-          </section>
-        )}
-        {administra && (
-          <section aria-labelledby="lgpd-no-hub" className="w-full max-w-5xl space-y-4">
-            <header className="space-y-1">
-              <h2 id="lgpd-no-hub" className="text-lg font-semibold">
-                {t("Solicitações LGPD")}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {t("Os pedidos de LGPD dos seus clientes continuam com prazo durante a suspensão.")}
-              </p>
-            </header>
-            {pedidoAberto ? (
-              <LgpdRequestDetail id={pedidoAberto} hrefDaLista="/account-suspended" />
-            ) : (
-              <RequestsTable baseDoPedido="/account-suspended?pedido=" />
-            )}
           </section>
         )}
       </main>

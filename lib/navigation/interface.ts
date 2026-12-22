@@ -84,10 +84,8 @@ export const MAX_CAMPOS_DE_COMPRA = 3;
 export const INTERFACE_COMPLETA: InterfaceSettings = { preset: "completa" };
 const SIMPLIFICADA: readonly NavDestinationId[] = [
   "/app/inbox",
-  "/app/agenda",
   "/app/kanban",
   "/app/contacts",
-  "/app/tasks",
   "/app/connections",
 ];
 /** Portas pessoais e recuperação administrativa não são removíveis. Atualização

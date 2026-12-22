@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
-import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight, CalendarCheck } from "@/lib/ui/icons";
+import { Tag, Receipt, Users, ArrowRight, CaretDoubleLeft, CaretDoubleRight } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { toast } from "sonner";
@@ -42,8 +42,6 @@ import { MOEDA_PADRAO, formatValorDoNegocio, simboloDaMoeda } from "@/lib/money"
 import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
 import { ChecklistDoCard } from "./ChecklistDoCard";
-import { TarefasDaDemanda } from "./TarefasDaDemanda";
-import { NovaTarefaDaConversa } from "./NovaTarefaDaConversa";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
 import { PainelDoContatoAbas } from "./painel-do-contato-abas";
@@ -1338,7 +1336,6 @@ export function CRMSidePanel({
 
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   const [leadDialogOpen, setLeadDialogOpen] = useState(false);
-  const [tarefaDialogOpen, setTarefaDialogOpen] = useState(false);
   const [leadAtivoId, setLeadAtivoId] = useState<string | null>(null);
   const defaultPipeline = useDefaultPipeline(leadDialogOpen);
 
@@ -1614,18 +1611,6 @@ export function CRMSidePanel({
               <Users size={12} className="mr-1" weight="regular" aria-hidden />
               {leadDialogOpen && defaultPipeline.isLoading ? t("Carregando…") : t("Novo negócio")}
             </Button>
-            {contactId && podeCriarTarefa && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-11 px-2 text-xs lg:h-7"
-                disabled={readonly}
-                onClick={() => setTarefaDialogOpen(true)}
-              >
-                <CalendarCheck size={12} className="mr-1" weight="regular" aria-hidden />
-                {t("Nova tarefa")}
-              </Button>
-            )}
             {/*
               "MARCAR SEM INTERESSE" (decisão D3): o "não" que chegou por áudio, ligação ou
               outra conversa, marcado sem sair do Inbox. O mesmo componente da ficha (o
@@ -1840,21 +1825,7 @@ export function CRMSidePanel({
        dela que a tarefa pende — e traz o PRÓPRIO divisor. Sem demanda vigente,
        a seção mostra as tarefas abertas do contato (#4630). Só a demanda vigente AINDA ABERTA
        (`current_demanda_id` continua apontando depois de "Encerrar demanda"). */
-    tarefas: (
-      <>
-        {/* O CHECKLIST DO CARD (#4717, FASE 1): o plano aplicado como lista
-            única do negócio, com estado, autor e progresso. Vem ANTES da lista
-            de tarefas porque é a visão do atendimento inteiro — a tarefa é o
-            item dela. A seção se auto-oculta quando nenhum plano foi aplicado. */}
-        <ChecklistDoCard leadId={negocioAtivoId} podeEditar={podeCriarTarefa} />
-        <TarefasDaDemanda
-          demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
-          contactId={contactId}
-          leadId={negocioAtivoId}
-          podeEditar={podeCriarTarefa}
-        />
-      </>
-    ),
+    tarefas: <ChecklistDoCard leadId={negocioAtivoId} podeEditar={podeCriarTarefa} />,
 
     /* O FOLLOW-UP NA CONVERSA (#3178): a seção se AUTO-OCULTA quando não há
        enrollment vivo nem fluxo ativo.
@@ -2164,16 +2135,6 @@ export function CRMSidePanel({
             setLeadAtivoId(null);
             recarregar();
           }}
-        />
-      )}
-
-      {contactId && tarefaDialogOpen && (
-        <NovaTarefaDaConversa
-          contactId={contactId}
-          leadId={negocioAtivoId ?? null}
-          demandaId={demandas?.find((d) => d.id === conversation.current_demanda_id)?.id ?? null}
-          responsavelPadrao={user.id}
-          aoFechar={() => setTarefaDialogOpen(false)}
         />
       )}
 

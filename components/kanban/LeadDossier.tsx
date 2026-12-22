@@ -26,7 +26,6 @@ import { ScoreSlot } from "./ScoreSlot";
 import { ClassificacaoComercial } from "./ClassificacaoComercial";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
-import { TarefasDoNegocio } from "./TarefasDoNegocio";
 import { OwnerBadge } from "./OwnerBadge";
 import { EtapaNoDossie } from "./EtapaNoDossie";
 import { BarraDeEtapas } from "./BarraDeEtapas";
@@ -484,20 +483,6 @@ export function LeadDossier({
     </SecaoDoDossie>
   );
 
-  /* As tarefas SEGUEM antes da linha do tempo: a timeline conta o que já
-     aconteceu, a tarefa é o que ainda falta fazer — e quem abre o card
-     para agir procura o próximo passo primeiro. Não entram no
-     recolhimento deste PR: o autor citou as três seções acima, e tarefa
-     é trabalho em curso, não consulta. */
-  const tarefas = (
-    <TarefasDoNegocio
-      leadId={lead.id}
-      contactId={lead.contact_id}
-      podeEditar={podeEditarTarefas}
-      aberto={emFoco}
-    />
-  );
-
   /* ③ Linha do tempo — a CONSULTA, por último. Recolhida, mostra as três
      entradas mais recentes e o "ver tudo" (pedido do autor): a seção
      fecha sem deixar a pergunta "e o que aconteceu por último?" sem
@@ -625,7 +610,6 @@ export function LeadDossier({
           </div>
           {/* O que se acompanha. */}
           <div className="flex min-w-0 flex-col gap-4">
-            {tarefas}
             {linhaDoTempo}
             {propostas}
           </div>
@@ -682,7 +666,6 @@ export function LeadDossier({
         {numeros}
         {dadosDoNegocio}
         {vendas}
-        {tarefas}
         {linhaDoTempo}
         {propostas}
       </SheetContent>
