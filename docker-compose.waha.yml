@@ -1,0 +1,74 @@
+# Stack local enxuta de WhatsApp (WAHA) + Redis/SRH para o Auto AI CRM (Atemporal Salon).
+#
+# Como o Supabase roda online (Cloud) e o Next.js (`pnpm dev`) roda direto no host
+# na porta 3000, este compose sobe APENAS os 3 serviços leves de infraestrutura:
+#   - waha  (WhatsApp NOWEB, porta local 127.0.0.1:3030 -> container :3000)
+#   - redis (fila/cache leve em memória)
+#   - srh   (HTTP bridge compatível com Upstash em 127.0.0.1:8079 -> container :80)
+#
+# Uso (a partir da pasta DeskcommCRM):
+#   docker compose --env-file .env.local -f docker-compose.waha.yml up -d
+#   docker compose --env-file .env.local -f docker-compose.waha.yml ps
+
+services:
+  waha:
+    image: devlikeapro/waha:latest-2026.11.1
+    platform: linux/amd64
+    container_name: atemporal-waha
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3030:3000"
+    environment:
+      # Prefixo sha512: faz o WAHA hashear X-Api-Key e comparar com este hash.
+      WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512}"
+      # O Next.js roda no host Windows em http://localhost:3000
+      WHATSAPP_HOOK_URL: http://host.docker.internal:${APP_PORT:-3000}/api/v1/webhooks/waha
+      WHATSAPP_HOOK_EVENTS: "message.any,message.ack,message.edited,message.revoked,message.reaction,session.status,state.change,call.received"
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
+      WAHA_NOWEB_WA_VERSION_FORCE: ${WAHA_NOWEB_WA_VERSION_FORCE:-false}
+      WAHA_DASHBOARD_ENABLED: "true"
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "3600"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - atemporal-waha-data:/app/.sessions
+      - atemporal-waha-media:/app/.media
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  redis:
+    image: redis:7-alpine
+    container_name: atemporal-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  srh:
+    image: hiett/serverless-redis-http@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
+    container_name: atemporal-srh
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8079:80"
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: ${SRH_TOKEN}
+      SRH_CONNECTION_STRING: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  atemporal-waha-data:
+  atemporal-waha-media:
