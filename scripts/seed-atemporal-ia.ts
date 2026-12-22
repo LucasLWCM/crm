@@ -317,7 +317,19 @@ async function main() {
   }
 
   // 2. Criar/atualizar Fonte de Conhecimento #2 (Políticas do Salão)
-  const blobPath = `${orgId}/atemporal-politicas-atendimento.md`;
+  // Caminho canônico `<orgId>/<uuid>.md` exigido por `caminhoDaOrganizacao` no indexador RAG.
+  const agoraIso = new Date().toISOString();
+  const { data: politicasExistente } = await admin
+    .from("ai_knowledge_sources")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("name", NOME_FONTE_POLITICAS)
+    .maybeSingle();
+
+  const politicasExisteId = (politicasExistente?.id as string | undefined) ?? null;
+  const politicasSourceId = politicasExisteId ?? randomUUID();
+  const blobPath = `${orgId}/${politicasSourceId}.md`;
+
   const { error: uploadErr } = await admin.storage
     .from(BUCKET_DE_CONHECIMENTO)
     .upload(blobPath, Buffer.from(MARKDOWN_POLITICAS, "utf-8"), {
@@ -328,15 +340,6 @@ async function main() {
     throw new Error(`Falha ao gravar ${blobPath} no Storage: ${uploadErr.message}`);
   }
 
-  const agoraIso = new Date().toISOString();
-  const { data: politicasExistente } = await admin
-    .from("ai_knowledge_sources")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("name", NOME_FONTE_POLITICAS)
-    .maybeSingle();
-
-  let politicasSourceId: string;
   const metaPoliticas = {
     blob_path: blobPath,
     ext: "md",
@@ -344,8 +347,7 @@ async function main() {
     atualizado_em: agoraIso,
   };
 
-  if (politicasExistente?.id) {
-    politicasSourceId = politicasExistente.id as string;
+  if (politicasExisteId) {
     const { error } = await admin
       .from("ai_knowledge_sources")
       .update({
@@ -360,32 +362,33 @@ async function main() {
       .eq("organization_id", orgId);
     if (error) throw new Error(`Erro ao atualizar fonte de políticas: ${error.message}`);
   } else {
-    const { data: created, error } = await admin
-      .from("ai_knowledge_sources")
-      .insert({
-        organization_id: orgId,
-        name: NOME_FONTE_POLITICAS,
-        source_type: "documento",
-        source_metadata: metaPoliticas,
-        is_active: true,
-        status: "ready",
-        ingested_at: agoraIso,
-      })
-      .select("id")
-      .single();
-    if (error || !created?.id) {
-      throw new Error(`Erro ao criar fonte de políticas: ${error?.message ?? "sem id"}`);
+    const { error } = await admin.from("ai_knowledge_sources").insert({
+      id: politicasSourceId,
+      organization_id: orgId,
+      name: NOME_FONTE_POLITICAS,
+      source_type: "documento",
+      source_metadata: metaPoliticas,
+      is_active: true,
+      status: "ready",
+      ingested_at: agoraIso,
+    });
+    if (error) {
+      throw new Error(`Erro ao criar fonte de políticas: ${error.message}`);
     }
-    politicasSourceId = created.id as string;
   }
 
-  await admin.rpc("emit_event", {
-    p_org_id: orgId,
+  await admin.rpc("emit_event" as never, {
     p_event_type: "knowledge_source.updated",
-    p_aggregate_type: "ai_knowledge_source",
-    p_aggregate_id: politicasSourceId,
-    p_payload: { source_id: politicasSourceId, origem: "atemporal_seed" },
-  });
+    p_entity_kind: "ai_knowledge_source",
+    p_entity_id: politicasSourceId,
+    p_payload: {
+      knowledge_source_id: politicasSourceId,
+      agent_id: null,
+      source_type: "documento",
+      origem: "atemporal_seed",
+    },
+    p_organization_id: orgId,
+  } as never);
 
   // Buscar também a Fonte #1 (Catálogo Fresha)
   const { data: freshaSource } = await admin

@@ -12,6 +12,7 @@
  *   `organizations.settings.fresha_sync`.
  */
 
+import { randomUUID } from "node:crypto";
 import { BUCKET_DE_CONHECIMENTO } from "@/lib/ai/rag/ingest/documento";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -331,7 +332,19 @@ export async function sincronizarCatalogoFresha(organizationId: string): Promise
   const markdown = gerarMarkdownCatalogoFresha(servicos, profissionais, agora);
 
   const admin = createAdminClient();
-  const blobPath = `${organizationId}/fresha-catalogo-servicos.md`;
+
+  // Resolver ou pré-gerar UUID da fonte para manter caminho canônico `<orgId>/<uuid>.md`
+  // exigido por `caminhoDaOrganizacao` no indexador RAG.
+  const { data: existente } = await admin
+    .from("ai_knowledge_sources")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("name", NOME_FONTE_FRESHA)
+    .maybeSingle();
+
+  const existeId = (existente as { id?: string } | null)?.id ?? null;
+  const ksId = existeId ?? randomUUID();
+  const blobPath = `${organizationId}/${ksId}.md`;
 
   // 2. Subir/sobrescrever o documento Markdown no bucket do Conhecimento (RAG)
   const { error: upErr } = await admin.storage
@@ -363,16 +376,7 @@ export async function sincronizarCatalogoFresha(organizationId: string): Promise
     sincronizado_em: agoraIso,
   };
 
-  const { data: existente } = await admin
-    .from("ai_knowledge_sources")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("name", NOME_FONTE_FRESHA)
-    .maybeSingle();
-
-  let ksId: string;
-  if (existente && (existente as { id?: string }).id) {
-    ksId = (existente as { id: string }).id;
+  if (existeId) {
     const { error: updErr } = await admin
       .from("ai_knowledge_sources")
       .update({
@@ -391,9 +395,10 @@ export async function sincronizarCatalogoFresha(organizationId: string): Promise
       return { ok: false, status: "erro", organization_id: organizationId, atualizado_em: agoraIso, erro };
     }
   } else {
-    const { data: inserida, error: insErr } = await admin
+    const { error: insErr } = await admin
       .from("ai_knowledge_sources")
       .insert({
+        id: ksId,
         organization_id: organizationId,
         agent_id: null,
         source_type: "documento",
@@ -402,15 +407,12 @@ export async function sincronizarCatalogoFresha(organizationId: string): Promise
         is_active: true,
         source_metadata: metadata,
         ingested_at: agoraIso,
-      } as never)
-      .select("id")
-      .single();
-    if (insErr || !inserida) {
-      const erro = `Falha ao criar fonte em ai_knowledge_sources: ${insErr?.message ?? "desconhecido"}`;
+      } as never);
+    if (insErr) {
+      const erro = `Falha ao criar fonte em ai_knowledge_sources: ${insErr.message}`;
       await gravarStatusNaOrganizacao(organizationId, { status: "erro", ultima_sincronizacao: agoraIso, erro });
       return { ok: false, status: "erro", organization_id: organizationId, atualizado_em: agoraIso, erro };
     }
-    ksId = (inserida as { id: string }).id;
   }
 
   // 4. Emitir evento para o RAG re-indexar o conteúdo atualizado
