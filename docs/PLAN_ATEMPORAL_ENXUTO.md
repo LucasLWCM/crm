@@ -157,14 +157,19 @@
 
 ---
 
-### Fase 6 — Inteligência & Integração Atemporal Salon (IA + Fresha)
-**Objetivo:** transformar o CRM enxuto no operacional real do salão.
+### Fase 6 — Inteligência, Identidade Atemporal Salon & Integração Fresha (Em andamento)
+**Objetivo:** aplicar a paleta/logo oficial da Atemporal Salon, sincronizar diariamente preços/procedimentos do Fresha no Conhecimento do CRM e conectar a `fresha_api` via MCP para a IA agendar.
 
 **Ações:**
+- [x] **Identidade visual Atemporal Salon (`Auto AI CRM`):** extraída paleta real da logo (`#3c5132` verde oliva escuro, `#b4c3aa` sálvia claro no escuro, `#eefce2` creme sálvia), logo enviada ao Storage (`brand-logos`) e gravada em `organizations.settings.branding` + `platform_branding` + `MarcaDoProduto.tsx`.
+- [x] **Sincronização diária automática Fresha → Conhecimento (RAG):**
+  - `lib/fresha/sync-catalogo.ts`: busca `/profissionais` e `/servicos` no Fresha, gera documento Markdown estruturado em R$ com durações, profissionais e `nivel_preco_id`, faz upsert idempotente na fonte `"Catálogo de Serviços e Preços (Fresha)"` em `ai_knowledge_sources` + emite `knowledge_source.updated` (sem nunca apagar o catálogo anterior se os cookies expirarem).
+  - Rotas `GET/POST /api/v1/cron/fresha-sync` (agendada diariamente às 08:00 UTC = 04:00 MS / 05:00 Brasília no `docker/scheduler/entrypoint.sh` e em `scripts/dev-crons.ts`), `GET/POST /api/v1/fresha/sync` e script `pnpm fresha:sync`.
+  - **Teste ao vivo:** 17 serviços/preços e 8 profissionais sincronizados em `ai_knowledge_sources` (`id: 0b6d5426-4c4f-4bd0-b992-6d73e5290a98`).
+- [x] **Servidor MCP nativo em `fresha_api/mcp_endpoint.py` (`POST /mcp`):**
+  - 9 ferramentas Streamable HTTP JSON-RPC 2.0 (`fresha_listar_servicos`, `fresha_listar_profissionais`, `fresha_ver_horarios_livres` já com regras reais da Shirley de `analise/padrao_agenda_shirley.md`, `fresha_buscar_cliente`, `fresha_criar_cliente`, `fresha_agendar`, `fresha_remarcar`, `fresha_confirmar_ou_cancelar`, `fresha_lista_espera`), testadas ao vivo com `200 OK`.
 - [ ] Configurar chave do provedor de IA (OpenRouter / OpenAI / Anthropic) em `/app/ai/credentials`.
-- [ ] Subir base de conhecimento do salão (serviços, durações, preços, políticas) em `/app/ai/knowledge/sources`.
-- [ ] Configurar o agente de IA com as regras de negócio de `../analise/padrao_agenda_shirley.md`.
-- [ ] Conectar `../fresha_api/` via **Servidor MCP externo** (`/app/settings/servidor-mcp-externo`) ou **Skills/Webhooks** para consulta de horários, encaixe inteligente e confirmação de véspera.
+- [ ] Cadastrar o endpoint HTTPS do servidor MCP do Fresha em `/app/settings/servidor-mcp-externo` (quando subir túnel/VPS) e calibrar o prompt humanizado do agente com conversas reais da Atemporal Salon.
 
 ---
 
@@ -226,4 +231,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 | 2026-12-21 | Fase 1 | `25b1cbbe41` | Removidos 410 arquivos (56 pastas de rotas + 3 wrappers), desacoplados 5 pontos e `NAV_CATALOG` reduzido de 96 para 28 destinos (12 na sidebar) | `tsc --noEmit`: 0 erros ✅ |
 | 2026-12-21 | Fase 2 | `814d943c5b` | Limpeza visual interna (Layout, Sidebar, Inbox, Contatos, Funis, Radar, Organização), marca `Auto AI CRM` + acesso rápido de IA (`Credenciais` e `Provedores` na sidebar) | `tsc --noEmit`: 0 erros (27s) ✅ |
 | 2026-12-21 | Fase 3 | `a939d43497` | Removidos 66 arquivos órfãos (7 pastas em `components/`, 9 em `hooks/`, 15 arquivos residuais) | `tsc --noEmit`: 0 erros + `pnpm build` OK (87s) ✅ |
-| 2026-12-21 | Fase 4 | *(commit atual)* | Removidos 1.689 arquivos (~113 MB de pastas não-app + 29 APIs + 7 webhooks + 26 crons + 5 libs órfãs + `workers/voice-agent`) | `tsc --noEmit`: 0 erros + `pnpm build` limpo OK (77s / TS 114s) ✅ |
+| 2026-12-21 | Fase 4 | `fe417baf88` | Removidos 1.689 arquivos (~113 MB de pastas não-app + 29 APIs + 7 webhooks + 26 crons + 5 libs órfãs + `workers/voice-agent`) | `tsc --noEmit`: 0 erros + `pnpm build` limpo OK (77s / TS 114s) ✅ |
+| 2026-12-21 | Fase 6 (parte 1) | *(commit atual)* | Paleta/logo Atemporal Salon (`#3c5132` / `#b4c3aa`), sync diário automático Fresha → Conhecimento (`pnpm fresha:sync` + cron 08:00 UTC) e endpoint MCP em `fresha_api/mcp_endpoint.py` | Sync real (17 serviços, 8 profs) + MCP 200 OK + `tsc --noEmit` 0 erros ✅ |

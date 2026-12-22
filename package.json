@@ -51,6 +51,7 @@
     "local:status": "bash scripts/local-stack.sh status",
     "local:logs": "bash scripts/local-stack.sh logs",
     "dev:crons": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev-crons.ts",
+    "fresha:sync": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/fresha-sync.ts",
     "flywheel:judge": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/flywheel-judge-live.ts",
     "curso:planejar": "tsx curso/planejar-atualizacao.ts",
     "curso:capturar": "tsx curso/capturar.ts",

@@ -12,10 +12,12 @@
 const INTERVAL_MS = Number(process.env.DEV_CRON_INTERVAL_MS ?? "15000");
 
 const PATHS = [
-  "/api/v1/cron/prospecting",
   "/api/v1/cron/event-log-drain",
   "/api/v1/cron/followup-flow-worker",
 ] as const;
+
+const DAILY_PATHS = ["/api/v1/cron/fresha-sync"] as const;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 function requiredEnv(name: string): string {
   const v = process.env[name]?.trim();
@@ -33,8 +35,8 @@ function supabaseHost(): string {
   }
 }
 
-async function tick(base: string, secret: string): Promise<void> {
-  for (const path of PATHS) {
+async function tick(base: string, secret: string, paths: readonly string[] = PATHS): Promise<void> {
+  for (const path of paths) {
     const res = await fetch(`${base}${path}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}` },
@@ -54,14 +56,20 @@ async function main(): Promise<void> {
   console.info(
     "[dev-crons] se esse host for o da VPS, pare — o drain local disputa event_log/job_queue com produção",
   );
-  console.info(`[dev-crons] intervalo ${INTERVAL_MS}ms — Ctrl+C encerra`);
+  console.info(`[dev-crons] intervalo ${INTERVAL_MS}ms (e sync diário Fresha a cada 24h) — Ctrl+C encerra`);
 
-  await tick(base, secret);
+  await tick(base, secret, PATHS);
+  await tick(base, secret, DAILY_PATHS);
   setInterval(() => {
-    void tick(base, secret).catch((err: unknown) => {
+    void tick(base, secret, PATHS).catch((err: unknown) => {
       console.error("[dev-crons] tick falhou", err instanceof Error ? err.message : err);
     });
   }, INTERVAL_MS);
+  setInterval(() => {
+    void tick(base, secret, DAILY_PATHS).catch((err: unknown) => {
+      console.error("[dev-crons] daily tick falhou", err instanceof Error ? err.message : err);
+    });
+  }, ONE_DAY_MS);
 }
 
 void main().catch((err: unknown) => {

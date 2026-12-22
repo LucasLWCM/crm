@@ -736,6 +736,11 @@ const schema = z.object({
    * pessoa, com teto `manager`. Instalação fresca não precisa dela. Nunca vai a log.
    */
   MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
+
+  // Integração Fresha (Atemporal Salon) — sincronização diária de serviços/preços
+  FRESHA_API_BASE_URL: z.string().optional().default(""),
+  FRESHA_API_KEY: z.string().optional().default(""),
+  FRESHA_SYNC_ORG_ID: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

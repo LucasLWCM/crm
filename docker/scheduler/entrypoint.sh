@@ -189,6 +189,8 @@ CRONS="
 0 12 * * *|60|api/v1/cron/lgpd-sla-watcher
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
+# Sincronização diária de serviços, procedimentos e preços da Fresha (04:00 MS / 05:00 Brasília).
+0 8 * * *|60|api/v1/cron/fresha-sync
 40 4 * * *|120|api/v1/cron/data-retention
 0 8 * * *|60|api/v1/cron/proposal-expiry
 30 8 * * *|60|api/v1/cron/proposal-promised-not-created
