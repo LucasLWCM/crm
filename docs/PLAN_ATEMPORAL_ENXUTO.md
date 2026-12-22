@@ -168,8 +168,12 @@
   - **Teste ao vivo:** 17 serviços/preços e 8 profissionais sincronizados em `ai_knowledge_sources` (`id: 0b6d5426-4c4f-4bd0-b992-6d73e5290a98`).
 - [x] **Servidor MCP nativo em `fresha_api/mcp_endpoint.py` (`POST /mcp`):**
   - 9 ferramentas Streamable HTTP JSON-RPC 2.0 (`fresha_listar_servicos`, `fresha_listar_profissionais`, `fresha_ver_horarios_livres` já com regras reais da Shirley de `analise/padrao_agenda_shirley.md`, `fresha_buscar_cliente`, `fresha_criar_cliente`, `fresha_agendar`, `fresha_remarcar`, `fresha_confirmar_ou_cancelar`, `fresha_lista_espera`), testadas ao vivo com `200 OK`.
-- [ ] Configurar chave do provedor de IA (OpenRouter / OpenAI / Anthropic) em `/app/ai/credentials`.
-- [ ] Cadastrar o endpoint HTTPS do servidor MCP do Fresha em `/app/settings/servidor-mcp-externo` (quando subir túnel/VPS) e calibrar o prompt humanizado do agente com conversas reais da Atemporal Salon.
+- [x] Chave do provedor de IA (`openai`) já validada em `/app/ai/credentials` (`Chave do onboarding`).
+- [x] Calibração da IA humanizada com base nas 10 conversas reais da Atemporal Salon (`scripts/seed-atemporal-ia.ts` / `pnpm atemporal:seed-ia`, zero PII):
+  - Fonte de conhecimento #2: **"Políticas, Endereço e Regras de Atendimento — Atemporal Salon"** (endereço, política de acompanhantes R$ 50, regras de corte/tratamento/finalização/mega hair/coloração raiz/mechas + teste R$ 40 + sinal R$ 150, formas de pagamento, lista de espera, regras da agenda da Shirley e link Google Review).
+  - Agente **`Ravena`** atualizado com versão `v1` draft (`openai/gpt-4.1-mini`, `temperature: 0.55`, `split_messages: true` em bolhas curtas de até 260 caracteres, `inbound_debounce_ms: 6000`, `image_vision_enabled: true`, 9 ferramentas enxutas de CRM economizando tokens e deixando 16 vagas livres para o MCP do Fresha, e as 2 fontes de conhecimento vinculadas).
+  - 10 **Respostas rápidas** compartilhadas criadas em 2 grupos (`/ola`, `/dados`, `/endereco`, `/confirmacao`, `/espera`, `/acompanhantes`, `/mechas`, `/sinal`, `/feedback`, `/avaliacao`).
+- [ ] Cadastrar o endpoint HTTPS do servidor MCP do Fresha em `/app/settings/servidor-mcp-externo` (quando subir túnel/VPS) e habilitar as 9 ferramentas do Fresha no agente `Ravena`.
 
 ---
 
@@ -232,4 +236,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 | 2026-12-21 | Fase 2 | `814d943c5b` | Limpeza visual interna (Layout, Sidebar, Inbox, Contatos, Funis, Radar, Organização), marca `Auto AI CRM` + acesso rápido de IA (`Credenciais` e `Provedores` na sidebar) | `tsc --noEmit`: 0 erros (27s) ✅ |
 | 2026-12-21 | Fase 3 | `a939d43497` | Removidos 66 arquivos órfãos (7 pastas em `components/`, 9 em `hooks/`, 15 arquivos residuais) | `tsc --noEmit`: 0 erros + `pnpm build` OK (87s) ✅ |
 | 2026-12-21 | Fase 4 | `fe417baf88` | Removidos 1.689 arquivos (~113 MB de pastas não-app + 29 APIs + 7 webhooks + 26 crons + 5 libs órfãs + `workers/voice-agent`) | `tsc --noEmit`: 0 erros + `pnpm build` limpo OK (77s / TS 114s) ✅ |
-| 2026-12-21 | Fase 6 (parte 1) | *(commit atual)* | Paleta/logo Atemporal Salon (`#3c5132` / `#b4c3aa`), sync diário automático Fresha → Conhecimento (`pnpm fresha:sync` + cron 08:00 UTC) e endpoint MCP em `fresha_api/mcp_endpoint.py` | Sync real (17 serviços, 8 profs) + MCP 200 OK + `tsc --noEmit` 0 erros ✅ |
+| 2026-12-21 | Fase 6 (parte 1) | `2f43c4452b` | Paleta/logo Atemporal Salon (`#3c5132` / `#b4c3aa`), sync diário automático Fresha → Conhecimento (`pnpm fresha:sync` + cron 08:00 UTC) e endpoint MCP em `fresha_api/mcp_endpoint.py` | Sync real (17 serviços, 8 profs) + MCP 200 OK + `tsc --noEmit` 0 erros ✅ |
+| 2026-12-22 | Fase 6 (parte 2) | *(commit atual)* | IA humanizada calibrada pelas 10 conversas reais (`scripts/seed-atemporal-ia.ts`): Fonte #2 de Políticas/Endereço/Mechas, agente `Ravena` v1 draft (`gpt-4.1-mini`, bolhas curtas 260 chars, debounce 6s, 9 tools enxutas) e 10 Respostas Rápidas compartilhadas | Seed idempotente OK + `tsc --noEmit` 0 erros ✅ |
