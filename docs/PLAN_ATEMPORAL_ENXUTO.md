@@ -146,14 +146,12 @@
 ### Fase 5 — WhatsApp Local (WAHA + Redis via Docker Desktop)
 **Objetivo:** destravar a conexão do WhatsApp por QR Code no ambiente local.
 
-**Pré-requisito (ação do usuário no Windows):**
-- Instalar WSL 2 + Docker Desktop (`wsl --install --no-distribution` e `winget install -e --id Docker.DockerDesktop`), reiniciar e abrir o Docker Desktop.
-
 **Ações:**
-- [ ] Criar `docker-compose.waha.yml` mínimo (apenas `waha`, `redis` e `srh`, sem Supabase local).
-- [ ] Gerar `WAHA_API_KEY`, `WAHA_API_KEY_SHA512`, `WAHA_HMAC_SECRET` e `UPSTASH_REDIS_REST_URL`/`TOKEN` apontando para o container local no `.env.local`.
-- [ ] Subir containers, reiniciar `pnpm dev` e validar `/api/v1/health` com `supabase: "ok"`, `redis: "ok"`, `waha: "ok"`.
-- [ ] Conectar WhatsApp por QR Code em `/app/connections` e testar envio/recebimento no `/app/inbox`.
+- [x] Instalar **WSL 2 (`v3.0.5.0`)** e **Docker Desktop (`v4.103.0` / Docker `29.10.2`)** no Windows.
+- [x] Criar `docker-compose.waha.yml` mínimo (apenas `waha:latest-2026.11.1` NOWEB, `redis:7-alpine` e `srh`, sem Supabase local).
+- [x] Gerar/sincronizar `WAHA_API_KEY`, `WAHA_API_KEY_SHA512`, `WAHA_HMAC_SECRET`, `SRH_TOKEN` e `UPSTASH_REDIS_REST_URL`/`TOKEN` apontando para os containers locais no `.env.local`.
+- [x] Subir containers (`atemporal-waha` healthy `200 []`, `atemporal-redis` healthy, `atemporal-srh` online), reiniciar `pnpm dev` e iniciar `pnpm worker`.
+- [ ] Conectar WhatsApp da Shirley por QR Code em `/app/connections` com **Modo de teste (`pre_go_live`)** ativado para o número de testes e validar atendimento/agendamento antes de liberar para geral.
 
 ---
 
@@ -237,4 +235,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 | 2026-12-21 | Fase 3 | `a939d43497` | Removidos 66 arquivos órfãos (7 pastas em `components/`, 9 em `hooks/`, 15 arquivos residuais) | `tsc --noEmit`: 0 erros + `pnpm build` OK (87s) ✅ |
 | 2026-12-21 | Fase 4 | `fe417baf88` | Removidos 1.689 arquivos (~113 MB de pastas não-app + 29 APIs + 7 webhooks + 26 crons + 5 libs órfãs + `workers/voice-agent`) | `tsc --noEmit`: 0 erros + `pnpm build` limpo OK (77s / TS 114s) ✅ |
 | 2026-12-21 | Fase 6 (parte 1) | `2f43c4452b` | Paleta/logo Atemporal Salon (`#3c5132` / `#b4c3aa`), sync diário automático Fresha → Conhecimento (`pnpm fresha:sync` + cron 08:00 UTC) e endpoint MCP em `fresha_api/mcp_endpoint.py` | Sync real (17 serviços, 8 profs) + MCP 200 OK + `tsc --noEmit` 0 erros ✅ |
-| 2026-12-22 | Fase 6 (parte 2) | *(commit atual)* | IA humanizada calibrada pelas 10 conversas reais (`scripts/seed-atemporal-ia.ts`): Fonte #2 de Políticas/Endereço/Mechas, agente `Ravena` v1 draft (`gpt-4.1-mini`, bolhas curtas 260 chars, debounce 6s, 9 tools enxutas) e 10 Respostas Rápidas compartilhadas | Seed idempotente OK + `tsc --noEmit` 0 erros ✅ |
+| 2026-12-22 | Fase 6 (parte 2) | `eb7ac85c41` | IA humanizada calibrada pelas 10 conversas reais (`scripts/seed-atemporal-ia.ts`): Fonte #2 de Políticas/Endereço/Mechas, agente `Ravena` v1 draft (`gpt-4.1-mini`, bolhas curtas 260 chars, debounce 6s, 9 tools enxutas) e 10 Respostas Rápidas compartilhadas | Seed idempotente OK + `tsc --noEmit` 0 erros ✅ |
+| 2026-12-22 | Fase 5 + 6 | `83aa10f24a` | Refino da `Ravena` (atendente virtual, agenda exclusiva Shirley, Pix/link sempre humano, `aviso_de_handoff` nativo) + `docker-compose.waha.yml` + WSL 2 + Docker Desktop + containers `waha`/`redis`/`srh` saudáveis + `pnpm worker` | `waha` healthy (`200 []`), `redis` healthy, `srh` online ✅ |
