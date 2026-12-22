@@ -1,0 +1,227 @@
+# Mapa de Arquitetura e Plano de Enxugamento — CRM Atemporal Salon
+
+> **Documento vivo de coordenação e auditoria.**
+> Qualquer IA (ou engenheiro) que continuar ou revisar este projeto deve ler este arquivo primeiro, conferir a seção **Status Atual** no final e seguir estritamente as regras de verificação de cada fase.
+
+---
+
+## 1. Contexto do Projeto
+
+| Campo | Valor |
+|---|---|
+| **Negócio** | **Atemporal Salon** (salão de beleza — atendimento WhatsApp + IA + CRM) |
+| **Base de código** | Fork enxuto do `DeskcommCRM` (upstream `bb402d6058`) |
+| **Repositório GitHub** | `https://github.com/LucasLWCM/crm.git` (`origin`) · original em `upstream` |
+| **Branch de trabalho** | `feat/atemporal-enxuto` (ramificada de `origin/main` `009c3dcf7f`) |
+| **Stack** | Next.js 16.5 (App Router + Turbopack), React 19, TypeScript 6, Tailwind v4, pnpm 9.15.9 |
+| **Banco / Auth / Storage** | **Supabase Cloud** (`gavceptmkeedpwzxetot.supabase.co`, PostgreSQL 17.12, `baseline.sql` aplicado com 261 tabelas) |
+| **Agenda & Caixa reais** | Continuam no **Fresha** (já existe integração local em `../fresha_api/` e análise de regras em `../analise/padrao_agenda_shirley.md`) |
+| **WhatsApp local (pendente)** | WAHA + Redis via Docker Desktop (aguardando instalação do Docker Desktop no Windows) |
+
+---
+
+## 2. Regras de Ouro (Para Qualquer IA Executando ou Auditando)
+
+1. **Zero remoção cega:** antes de remover qualquer rota, componente ou biblioteca, mapear todos os imports no projeto (`app/`, `components/`, `lib/`, `hooks/`, `workers/`).
+2. **Um commit atômico por fase (ou subfase):** mensagem clara em português, seguido de push para `origin feat/atemporal-enxuto`.
+3. **Gate obrigatório antes de avançar de fase:** `pnpm typecheck` deve passar com **0 erros** (e `pnpm build` a partir da Fase 3).
+4. **Não dropar tabelas do banco:** o schema no Supabase permanece intacto durante o enxugamento do código-fonte — evita risco de quebrar triggers, policies RLS ou funções compartilhadas.
+5. **Proibido commitar segredos:** `.env.local` nunca entra no Git.
+6. **Atualizar este mapa a cada fase:** marcar os checkboxes `[x]` e registrar commit, contagem de arquivos e resultado do gate na seção **8. Diário de Execução**.
+
+---
+
+## 3. Escopo Fechado — O que FICA vs. O que SAI
+
+### 3.1. Telas que FICAM (~18 destinos no total, contra 96 originais)
+
+| Grupo no Menu | Tela | Rota | Papel no Atemporal Salon |
+|---|---|---|---|
+| **Atendimento** | Inbox | `/app/inbox` | Conversas de WhatsApp com equipe e IA |
+| **Atendimento** | Radar | `/app/radar` | Conversas esfriando / em risco de ficar sem resposta |
+| **Atendimento** | Respostas rápidas | `/app/templates` | Scripts salvos da equipe |
+| **CRM** | Funis | `/app/kanban` (+ `/app/leads/[id]`, `/app/pipelines/[id]`) | Funil de atendimento/agendamento/retorno |
+| **CRM** | Contatos | `/app/contacts` | Cadastro e histórico das clientes |
+| **CRM** | Etapas do funil | `/app/settings/tenant/pipelines` | Configuração das colunas e vocabulário |
+| **Agente de IA** | Agentes | `/app/ai/agents` | Prompts, personalidade e ferramentas da IA |
+| **Agente de IA** | Follow-ups | `/app/ai/followups` | Retomada automática de conversas |
+| **Agente de IA** | Conhecimento | `/app/ai/knowledge/sources` | Base RAG de serviços, preços e regras do salão |
+| **Agente de IA** | Skills | `/app/ai/skills` | Ações executáveis pela IA (ex.: consultar Fresha) |
+| **Agente de IA** | Credenciais | `/app/ai/credentials` | Chaves dos provedores de IA |
+| **Agente de IA** | Provedores | `/app/ai/providers` | Escolha dos modelos por função |
+| **Agente de IA** | Uso e orçamento | `/app/ai/usage` | Controle de consumo e teto de gasto da IA |
+| **Canais** | Conexões | `/app/connections` (+ `/app/settings/tenant/whatsapp`, `/app/settings/canal-oficial`) | WhatsApp (WAHA / Meta) |
+| **Canais** | Webhooks | `/app/webhooks` | Automações e integração com Fresha / n8n |
+| **Análise** | Desempenho | `/app/metrics` | Painel único enxuto de métricas e conversão |
+| **Configurações** | Essenciais da conta | `/app/settings`, `/app/settings/tenant`, `/app/team`, `/app/settings/profile`, `/app/settings/security`, `/app/settings/notifications`, `/app/settings/aplicativo` | Organização, equipe e conta pessoal |
+| **Configurações** | Personalização & Integração | `/app/settings/tags`, `/app/settings/materiais`, `/app/settings/marca`, `/app/settings/aparencia`, `/app/settings/servidor-mcp-externo`, `/app/settings/api-tokens` | Etiquetas, mídias da IA, visual do salão e ponte MCP/API |
+
+### 3.2. Módulos e Rotas que SAEM do Código-Fonte
+
+| Bloco de Remoção | Rotas `app/app/*` a remover | Motivo |
+|---|---|---|
+| **Agenda & Lista de espera** | `agenda/`, `settings/tenant/agenda/` | Agenda oficial continua no Fresha |
+| **Verticais de outros nichos** | `hotelaria/`, `settings/hotelaria/`, `honorarios/`, `ouvidoria/`, `comandas/`, `servicos/`, `faturamento/`, `settings/tenant/financeiro/` | Nichos externos (hotéis, advocacia, financeiro duplicado) |
+| **E-commerce & Integrações externas** | `integrations/` (Nuvemshop, Feegow, Amigo, Loja Integrada, Yampi), `products/`, `integracao-dados/` | Sem uso no salão |
+| **CRM B2B, Prospecção & Propostas** | `companies/`, `people/`, `imports/`, `prospecting/`, `proposals/`, `settings/tenant/proposals/`, `cadencias/`, `settings/cadencias/` | Venda B2B e e-mail outbound |
+| **Tráfego Pago (Ads)** | `ads/`, `settings/meta-ads/`, `settings/conversoes/` | Sem gestão de anúncios dentro do CRM |
+| **Telefonia & Cold Call** | `calls/`, `cold-call/`, `settings/voip-trunk/` | Sem SIP/Asterisk/ligações frias |
+| **Tarefas & Campanhas** | `tasks/`, `campaigns/` | Descartados na definição de escopo |
+| **Excesso de Relatórios** | `analise/`, `activities/`, `vendas/`, `operacao/`, `audit/`, `painel/`, `settings/metas/` | Substituídos pelo painel único `/app/metrics` |
+| **Telas secundárias de IA** | `ai/atendimento/`, `ai/cases/`, `ai/evolution/`, `ai/inbox/`, `ai/memory/`, `ai/proposals/`, `ai/routers/`, `ai/runs/` | Simplificação da área de IA (mantendo núcleo operacional) |
+| **Revenda SaaS & Meta-config** | `settings/billing/`, `settings/organizacoes/`, `settings/modulos/`, `settings/recursos/`, `settings/atendimento/`, `settings/automacoes/`, `settings/followup-por-etapa/`, `settings/links-de-contato/`, `settings/atualizacao/`, `extensions/`, `lgpd/`, `ajuda/` | Recursos de revendedor multi-tenant / governança pesada |
+
+---
+
+## 4. Mapa de Execução em 7 Fases
+
+### Fase 0 — Base, Ambiente e GitHub ✅
+- [x] Clonar `DeskcommCRM` em `DeskcommCRM/` e instalar dependências (`pnpm install`)
+- [x] Configurar Supabase Cloud, habilitar extensões e aplicar `supabase/baseline.sql` (261 tabelas)
+- [x] Semear chaves criptográficas (`private.app_secrets`, VAPID) e criar admin **Atemporal Salon**
+- [x] Configurar `origin` = `https://github.com/LucasLWCM/crm.git` e criar branch `feat/atemporal-enxuto`
+- [x] Criar e versionar este mapa em `docs/PLAN_ATEMPORAL_ENXUTO.md`
+
+---
+
+### Fase 1 — Poda das Rotas de Interface (`app/app/*`) e Navegação (`lib/navigation/*`)
+**Objetivo:** eliminar imediatamente ~75 páginas/rotas não utilizadas e enxugar todo o menu lateral, hubs e paleta `⌘K`.
+
+**Ações:**
+- [ ] Resolver os 5 pontos de acoplamento já mapeados:
+  - `app/account-suspended/page.tsx`: desacoplar imports de `@/app/app/lgpd/...` (simplificar tela estática de conta suspensa).
+  - `components/inbox/ConversationHeader.tsx`, `components/inbox/CRMSidePanel.tsx`, `components/kanban/LeadDossier.tsx`: remover blocos de `TarefasDaDemanda` / `NovaTarefaDaConversa` / `TarefasDoNegocio` que importam de `@/app/app/tasks/_components/`.
+  - `app/app/settings/page.tsx`: remover bloco `agencia` que busca `/app/settings/organizacoes` em `NAV_CATALOG`.
+- [ ] Remover os ~30 diretórios listados em `app/app/*`, as 8 subpastas de `app/app/ai/*` e as 18 subpastas de `app/app/settings/*`.
+- [ ] Enxugar `lib/navigation/catalogo.ts` para conter apenas os ~18 destinos mantidos e remover hubs desnecessários (ex.: `crm` e `analise` passam a ir direto no menu lateral sem precisar de tela "Ver tudo").
+- [ ] Atualizar `lib/navigation/interface.ts` (`SIMPLIFICADA` sem `/app/agenda` e `/app/tasks`) e ajustar quaisquer referências residuais em `lib/recursos-opcionais/catalogo.ts` e `lib/assistente-gerencial/manual-do-crm.ts`.
+- [ ] **Gate:** `pnpm typecheck` = 0 erros + teste HTTP (`200`) em todas as rotas mantidas.
+- [ ] Commit + push na `feat/atemporal-enxuto`.
+
+---
+
+### Fase 2 — Limpeza Visual Interna e Polimento UI ("Deixar Bonitinho")
+**Objetivo:** remover botões, abas, banners e ruído visual de recursos cortados que ainda aparecem *dentro* das telas mantidas, e aplicar a identidade do **Atemporal Salon**.
+
+**Ações:**
+- [ ] **Layout & Sidebar (`app/app/layout.tsx`, `components/shell/Sidebar.tsx`):**
+  - Remover banners irrelevantes de revenda/atualização automática (`FaixaDaCobranca`, `FaixaDeVersaoNova`, `AtualizacaoAgendadaBanner/Modal`, `VoiceCallProvider`, `AssistenteFlutuante` se não usado).
+  - Remover contadores mortos (`ContadorDeCasos`, `ContadorDeTarefas`) da sidebar.
+  - Garantir menu compacto, sem scroll vertical e com visual limpo.
+- [ ] **Inbox (`components/inbox/*`):**
+  - Remover botões/seções de Agenda, Chamadas de voz (WaCalls), Videochamada (Jitsi), Propostas, Comandas e Tarefas do cabeçalho e painel lateral (`CRMSidePanel`).
+- [ ] **Funis / Lead (`components/kanban/*`):**
+  - Remover abas/blocos de Propostas, Tarefas, Comandas, Honorários e Agenda dentro do dossiê do negócio (`LeadDossier`).
+- [ ] **Organização (`app/app/settings/tenant/page.tsx`):**
+  - Remover formulários de Art. 15/DPO excessivos, catálogo B2B e assistente gerencial se não usados; deixar configuração limpa.
+- [ ] **Identidade Atemporal Salon:**
+  - Configurar marca/cores/aparência padrão limpa e tela inicial direta no **Inbox**.
+- [ ] **Gate:** `pnpm typecheck` + inspeção visual no navegador em todas as telas principais.
+- [ ] Commit + push na `feat/atemporal-enxuto`.
+
+---
+
+### Fase 3 — Poda de Componentes Órfãos (`components/*`) e Hooks (`hooks/*`)
+**Objetivo:** apagar do repositório todos os componentes React e hooks que ficaram sem nenhum import após as Fases 1 e 2.
+
+**Alvos principais:**
+- `components/agenda/`, `components/campaigns/`, `components/campanhas/`, `components/cobranca/`, `components/crm-b2b/`, `components/extensions/`, `components/importacao/`, `components/modulo/`, `components/modulos/`, `components/operacao/`, `components/prospecting/`, `components/recursos-opcionais/`, `components/relatorios/`, `components/vendas/`, `components/voice/`, `components/assistente-gerencial/` (confirmando 0 referências antes de cada exclusão).
+- Limpeza paralela de `hooks/` órfãos (ex.: `hooks/tasks/`, `hooks/agenda/`, etc.).
+- **Gate:** `pnpm typecheck` + `pnpm build` verdes.
+- Commit + push na `feat/atemporal-enxuto`.
+
+---
+
+### Fase 4 — Poda Profunda de APIs (`app/api/v1/*`), Bibliotecas (`lib/*`), Workers e Dependências
+**Objetivo:** reduzir drasticamente o tamanho do bundle, o tempo de build e a superfície de ataque da aplicação removendo backend morto.
+
+**Ações (executadas em lotes por domínio com verificação a cada lote):**
+- [ ] **Lote 4A — Verticais & E-commerce:** remover rotas em `app/api/v1/` e pastas em `lib/` de `hotelaria`, `honorarios`, `feegow`, `amigo`, `ouvidoria`, `nuvemshop`, `loja-integrada`, `yampi`, `revisao-por-km`, `agencias`.
+- [ ] **Lote 4B — Ads, Telefonia, Prospecção & B2B:** remover `ads`, `anuncios`, `plataformas-de-anuncio`, `conversions`, `conversoes`, `calls`, `cold-call`, `voice`, `voip`, `wacalls`, `telefonia`, `prospecting`, `companies`, `company-people`, `people`, `imports`, `crm-b2b`, `cadencias`, `campaigns`, `proposals`, `propostas`, `cobranca`.
+- [ ] **Lote 4C — Agenda, Financeiro & Tarefas:** remover `agenda`, `financeiro`, `comandas`, `vendas`, `servicos`, `products`, `tasks`, `tarefas`, `operacao`, `audit`, `lgpd`, `external-db`, `extensions` *(verificando cuidadosamente se `lib/agent-engine` ou `workers/` referenciam algum tipo/tool antes de apagar — remover também tools mortas do catálogo do agente)*.
+- [ ] **Lote 4D — Limpeza de `package.json` & arquivos estáticos:** remover bibliotecas pesadas sem uso (ex.: `oracledb`, `mysql2`, `@react-pdf/renderer`, `@xyflow/react`, `asterisk/`, `curso/`, `evidence/`, `experiments/`, `hostgator-setup-kit/` se não for usar) e rodar `pnpm install` para enxugar `pnpm-lock.yaml`.
+- [ ] **Gate:** `pnpm typecheck` + `pnpm build` + comparativo de métricas (arquivos, tempo de build, tamanho de `.next`).
+- [ ] Commit + push na `feat/atemporal-enxuto`.
+
+---
+
+### Fase 5 — WhatsApp Local (WAHA + Redis via Docker Desktop)
+**Objetivo:** destravar a conexão do WhatsApp por QR Code no ambiente local.
+
+**Pré-requisito (ação do usuário no Windows):**
+- Instalar WSL 2 + Docker Desktop (`wsl --install --no-distribution` e `winget install -e --id Docker.DockerDesktop`), reiniciar e abrir o Docker Desktop.
+
+**Ações:**
+- [ ] Criar `docker-compose.waha.yml` mínimo (apenas `waha`, `redis` e `srh`, sem Supabase local).
+- [ ] Gerar `WAHA_API_KEY`, `WAHA_API_KEY_SHA512`, `WAHA_HMAC_SECRET` e `UPSTASH_REDIS_REST_URL`/`TOKEN` apontando para o container local no `.env.local`.
+- [ ] Subir containers, reiniciar `pnpm dev` e validar `/api/v1/health` com `supabase: "ok"`, `redis: "ok"`, `waha: "ok"`.
+- [ ] Conectar WhatsApp por QR Code em `/app/connections` e testar envio/recebimento no `/app/inbox`.
+
+---
+
+### Fase 6 — Inteligência & Integração Atemporal Salon (IA + Fresha)
+**Objetivo:** transformar o CRM enxuto no operacional real do salão.
+
+**Ações:**
+- [ ] Configurar chave do provedor de IA (OpenRouter / OpenAI / Anthropic) em `/app/ai/credentials`.
+- [ ] Subir base de conhecimento do salão (serviços, durações, preços, políticas) em `/app/ai/knowledge/sources`.
+- [ ] Configurar o agente de IA com as regras de negócio de `../analise/padrao_agenda_shirley.md`.
+- [ ] Conectar `../fresha_api/` via **Servidor MCP externo** (`/app/settings/servidor-mcp-externo`) ou **Skills/Webhooks** para consulta de horários, encaixe inteligente e confirmação de véspera.
+
+---
+
+### Fase 7 — Empacotamento e Deploy na VPS
+**Objetivo:** publicar o fork enxuto em produção com HTTPS automático e alta confiabilidade.
+
+**Ações:**
+- [ ] Criar `docker-compose.atemporal.yml` enxuto para produção (Caddy/HTTPS + `app` + `worker` + `scheduler` + `waha` + `redis/srh`, sem Asterisk/WaCalls/serviços mortos).
+- [ ] Validar build Docker local (`docker build`) do fork enxuto.
+- [ ] Subir na VPS com domínio próprio, SSL, cron de backup e monitoramento de saúde.
+
+---
+
+## 5. Arquitetura de Agentes Autônomos (Como Trabalhar em Equipe)
+
+Para executar cada fase com velocidade e segurança (ou delegar com subagentes), o trabalho se divide em **4 papéis claros**:
+
+| Papel do Agente | Responsabilidade | Ferramentas / Escopo |
+|---|---|---|
+| **1. Arquiteto / Coordenador** | Mantém este mapa atualizado, define a ordem dos lotes, revisa diffs, decide em casos ambíguos e faz os commits/pushes | Planejamento + controle de qualidade |
+| **2. Auditor de Dependências** *(read-only)* | Antes de cada poda, varre todos os imports/referências de um lote de pastas e devolve a lista exata de arquivos seguros vs. acoplados | Leitura / grep / AST |
+| **3. Executor de Poda / UI** *(escrita)* | Executa a remoção de arquivos e ajustes cirúrgicos nos pontos de acoplamento listados pelo Auditor, em lotes independentes | Edição / remoção de arquivos |
+| **4. Verificador / QA** | Roda `pnpm typecheck`, `pnpm build`, valida endpoints HTTP e testa as telas no navegador antes de aprovar o commit da fase | Build / testes / browser |
+
+---
+
+## 6. Checklist de Auditoria (Para Conferência por Outra IA)
+
+Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve conferir:
+1. `git log --oneline origin/main..HEAD` — cada fase está em commit próprio, sem alterações não relacionadas?
+2. `git status` — há arquivos temporários ou `.env*` rastreados indevidamente?
+3. `pnpm typecheck` — passa com **0 erros**?
+4. `pnpm build` — conclui sem erro de módulo ausente ou rota quebrada?
+5. Todas as rotas da seção **3.1** respondem sem 404/500 e não exibem links quebrados para rotas removidas na seção **3.2**?
+6. O **Diário de Execução** abaixo reflete exatamente o último commit da branch?
+
+---
+
+## 7. Métricas de Enxugamento (Antes vs. Depois)
+
+| Métrica | Base Original (`8ad92f68b9`) | Após Fase 1 | Após Fase 3 | Após Fase 4 |
+|---|---:|---:|---:|---:|
+| Telas em `NAV_CATALOG` | 96 | ~18 | ~18 | ~18 |
+| Pastas em `app/app/` | 47 | ~15 | ~15 | ~15 |
+| Pastas em `components/` | 37 | 37 | *a medir* | *a medir* |
+| Pastas em `app/api/v1/` | 79 | 79 | 79 | *a medir* |
+| Pastas em `lib/` | 123 | 123 | 123 | *a medir* |
+| `pnpm typecheck` | — | *pendente* | *pendente* | *pendente* |
+| `pnpm build` | — | — | *pendente* | *pendente* |
+
+---
+
+## 8. Diário de Execução
+
+| Data | Fase | Commit | Resumo | Gate |
+|---|---|---|---|---|
+| 2026-12-21 | Fase 0 | `8ad92f68b9` | Base inicial do DeskcommCRM conectada ao Supabase Cloud (`Atemporal Salon`) e branch `feat/atemporal-enxuto` criada em `LucasLWCM/crm` | Servidor local `200`, Supabase `ok` |
+| 2026-12-21 | Fase 0 | *(próximo)* | Adição deste mapa mestre (`docs/PLAN_ATEMPORAL_ENXUTO.md`) | — |
