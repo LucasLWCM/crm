@@ -71,10 +71,9 @@ export const BARRA_INFERIOR: PecaDoRodape = {
 const PREFERIDAS = [
   "/app/inbox",
   "/app/kanban",
-  "/app/agenda",
-  "/app/metrics",
   "/app/contacts",
-  "/app/ai/cases",
+  "/app/metrics",
+  "/app/radar",
 ] as const;
 
 const VAGAS = 4;

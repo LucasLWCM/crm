@@ -9,7 +9,7 @@
 
 | Campo | Valor |
 |---|---|
-| **Negócio** | **Atemporal Salon** (salão de beleza — atendimento WhatsApp + IA + CRM) |
+| **Negócio** | **Atemporal Salon** — marca do CRM: **`Auto AI CRM`** (atendimento WhatsApp + IA + CRM + integração Fresha) |
 | **Base de código** | Fork enxuto do `DeskcommCRM` (upstream `bb402d6058`) |
 | **Repositório GitHub** | `https://github.com/LucasLWCM/crm.git` (`origin`) · original em `upstream` |
 | **Branch de trabalho** | `feat/atemporal-enxuto` (ramificada de `origin/main` `009c3dcf7f`) |
@@ -100,24 +100,23 @@
 
 ---
 
-### Fase 2 — Limpeza Visual Interna e Polimento UI ("Deixar Bonitinho")
-**Objetivo:** remover botões, abas, banners e ruído visual de recursos cortados que ainda aparecem *dentro* das telas mantidas, e aplicar a identidade do **Atemporal Salon**.
+### Fase 2 — Limpeza Visual Interna e Polimento UI (`Auto AI CRM`) ✅
+**Objetivo:** remover botões, abas, banners e ruído visual de recursos cortados que ainda aparecem *dentro* das telas mantidas, e aplicar a identidade **`Auto AI CRM`** (Atemporal Salon) com acesso rápido às configurações de IA.
 
 **Ações:**
-- [ ] **Layout & Sidebar (`app/app/layout.tsx`, `components/shell/Sidebar.tsx`):**
-  - Remover banners irrelevantes de revenda/atualização automática (`FaixaDaCobranca`, `FaixaDeVersaoNova`, `AtualizacaoAgendadaBanner/Modal`, `VoiceCallProvider`, `AssistenteFlutuante` se não usado).
-  - Remover contadores mortos (`ContadorDeCasos`, `ContadorDeTarefas`) da sidebar.
-  - Garantir menu compacto, sem scroll vertical e com visual limpo.
-- [ ] **Inbox (`components/inbox/*`):**
-  - Remover botões/seções de Agenda, Chamadas de voz (WaCalls), Videochamada (Jitsi), Propostas, Comandas e Tarefas do cabeçalho e painel lateral (`CRMSidePanel`).
-- [ ] **Funis / Lead (`components/kanban/*`):**
-  - Remover abas/blocos de Propostas, Tarefas, Comandas, Honorários e Agenda dentro do dossiê do negócio (`LeadDossier`).
-- [ ] **Organização (`app/app/settings/tenant/page.tsx`):**
-  - Remover formulários de Art. 15/DPO excessivos, catálogo B2B e assistente gerencial se não usados; deixar configuração limpa.
-- [ ] **Identidade Atemporal Salon:**
-  - Configurar marca/cores/aparência padrão limpa e tela inicial direta no **Inbox**.
-- [ ] **Gate:** `pnpm typecheck` + inspeção visual no navegador em todas as telas principais.
-- [ ] Commit + push na `feat/atemporal-enxuto`.
+- [x] **Layout & Sidebar (`app/app/layout.tsx`, `components/shell/Sidebar.tsx`, `components/shell/BarraInferior.tsx`):**
+  - Removidos `VoiceCallProvider`, `AssistenteFlutuante`, `FaixaDaCobranca`, `FaixaDeVersaoNova`, `AtualizacaoAgendadaBanner`, `AtualizacaoAgendadaModal`, `telefoniaEmUso`, `ContadorDeCasos`, `ContadorDeTarefas`, `VersionFooter` e link de Ajuda.
+  - Barra móvel inferior ajustada para `/app/inbox`, `/app/kanban`, `/app/contacts`, `/app/metrics`, `/app/radar`.
+- [x] **Inbox (`components/inbox/ConversationHeader.tsx`, `CRMSidePanel.tsx`, `lib/inbox/modulos-da-lateral.ts`, `abas-do-contato.ts`):**
+  - Removidos `DialButton` (VoIP), `VideoCallButton` (Jitsi), `ItemReservarServico` / `ReservarServicoNaConversa` (Agenda), link morto `/app/agenda` ("Marcar compromisso"), e módulos laterais `tarefas`, `hospedagem`, `anuncio`, `perfil-enriquecido` e `pedidos` (+ estados mortos).
+- [x] **Contatos, Funis & Radar (`app/app/contacts/[id]/_client.tsx`, `components/kanban/LeadDossier.tsx`, `app/app/radar/_components/RiskRadarList.tsx`):**
+  - Removido `DialButton` da ficha de contato; removidos `PropostasDoNegocio` e `VendasDoNegocio` do dossiê; removidos links mortos de `/app/proposals/...` e `/app/agenda?compromisso=...` no Radar.
+- [x] **Organização (`app/app/settings/tenant/page.tsx`):**
+  - Removidos `Art15Form`, `AssistenteDaEmpresaForm` e `CatalogoDaEmpresaForm`.
+- [x] **Identidade `Auto AI CRM` & IA acessível (`lib/branding.ts`, `components/branding/MarcaDoProduto.tsx`, `lib/navigation/catalogo.ts`):**
+  - Marca padrão alterada para **`Auto AI CRM`** com emblema geométrico minimalista; `Credenciais` e `Provedores` promovidos para acesso em 1 clique na barra lateral (14 itens totais).
+- [x] **Gate:** `tsc --noEmit` = **0 erros** (27s) + teste HTTP em `localhost:3000`.
+- [x] Commit + push na `feat/atemporal-enxuto`.
 
 ---
 
@@ -225,4 +224,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 |---|---|---|---|---|
 | 2026-12-21 | Fase 0 | `8ad92f68b9` | Base inicial do DeskcommCRM conectada ao Supabase Cloud (`Atemporal Salon`) e branch `feat/atemporal-enxuto` criada em `LucasLWCM/crm` | Servidor local `200`, Supabase `ok` |
 | 2026-12-21 | Fase 0 | `b143ffee3e` | Adição deste mapa mestre (`docs/PLAN_ATEMPORAL_ENXUTO.md`) | — |
-| 2026-12-21 | Fase 1 | *(commit atual)* | Removidos 410 arquivos (56 pastas de rotas + 3 wrappers), desacoplados 5 pontos e `NAV_CATALOG` reduzido de 96 para 28 destinos (12 na sidebar) | `tsc --noEmit`: 0 erros ✅ |
+| 2026-12-21 | Fase 1 | `25b1cbbe41` | Removidos 410 arquivos (56 pastas de rotas + 3 wrappers), desacoplados 5 pontos e `NAV_CATALOG` reduzido de 96 para 28 destinos (12 na sidebar) | `tsc --noEmit`: 0 erros ✅ |
+| 2026-12-21 | Fase 2 | *(commit atual)* | Limpeza visual interna (Layout, Sidebar, Inbox, Contatos, Funis, Radar, Organização), marca `Auto AI CRM` + acesso rápido de IA (`Credenciais` e `Provedores` na sidebar) | `tsc --noEmit`: 0 erros (27s) ✅ |

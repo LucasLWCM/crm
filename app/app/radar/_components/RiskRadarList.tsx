@@ -130,70 +130,6 @@ export function RiskRadarList() {
         </section>
       ) : null}
 
-      {/* N3 — proposta VENCIDA sem proposta mais nova: o cliente recebeu, não
-          decidiu, e ninguém retomou. Mesma estrutura da seção de cima (lista
-          paralela, não misturada nos itens do radar). */}
-      {vencidas.length > 0 ? (
-        <section
-          className="rounded-lg border border-warning-border bg-warning-bg/40 p-3"
-          data-testid="radar-propostas-vencidas"
-        >
-          <p className="text-sm font-medium">
-            {vencidas.length}{" "}
-            {vencidas.length === 1
-              ? t("proposta vencida sem retomada")
-              : t("propostas vencidas sem retomada")}
-          </p>
-          <p className="mb-2 text-xs text-muted-foreground">
-            {t("O cliente recebeu e não decidiu. Retome antes que esfrie de vez.")}
-          </p>
-          <ul className="flex flex-col gap-1">
-            {vencidas.slice(0, 8).map((p) => (
-              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 text-xs max-md:items-center">
-                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3.5">
-                  {p.numero != null && p.ano != null ? `${String(p.numero).padStart(4, "0")}/${p.ano}` : t("Proposta sem número")}
-                </Link>
-                <span className="shrink-0 tabular-nums text-muted-foreground">
-                  {t("venceu em")} {p.valid_until ?? "—"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {/* C6 — rascunho com aviso de revisão ABERTO: a IA terminou, ninguém
-          conferiu. Mesma estrutura das seções paralelas acima (lista própria,
-          não misturada nos itens do radar). */}
-      {esperandoRevisao.length > 0 ? (
-        <section
-          className="rounded-lg border border-warning-border bg-warning-bg/40 p-3"
-          data-testid="radar-propostas-esperando-revisao"
-        >
-          <p className="text-sm font-medium">
-            {esperandoRevisao.length}{" "}
-            {esperandoRevisao.length === 1
-              ? t("proposta esperando revisão")
-              : t("propostas esperando revisão")}
-          </p>
-          <p className="mb-2 text-xs text-muted-foreground">
-            {t("Rascunhos que a IA terminou e ninguém revisou. Confira antes de enviar.")}
-          </p>
-          <ul className="flex flex-col gap-1">
-            {esperandoRevisao.slice(0, 8).map((p) => (
-              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 text-xs max-md:items-center">
-                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3.5">
-                  {p.titulo ?? t("Proposta sem título")}
-                </Link>
-                <span className="shrink-0 truncate text-muted-foreground">
-                  {p.contact_name ?? "—"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
       <div className="flex flex-wrap gap-2" data-testid="radar-counts">
         <Badge variant="error">
           {data.counts.critico} {t("crítico")}
@@ -302,12 +238,11 @@ function RadarRow({ lead }: { lead: AtRiskLead }) {
           classes de computador são as mesmas nos dois casos. */}
       <div
         className={`flex shrink-0 items-center gap-2 self-center ${
-          lead.agenda?.appointment_id || canClaim
+          canClaim
             ? "max-md:w-full max-md:justify-end max-md:self-auto max-md:px-4 max-md:pb-3"
             : "max-md:hidden"
         }`}
       >
-        {lead.agenda?.appointment_id ? <Link className="text-xs underline max-md:inline-flex max-md:min-h-11 max-md:items-center" href={`/app/agenda?compromisso=${lead.agenda.appointment_id}`}>{t("Ver compromisso")}</Link> : null}
         {canClaim ? (
           <Button
             size="sm"

@@ -49,10 +49,6 @@ import { ReassignDialog } from "@/components/inbox/ReassignDialog";
 import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialogoDeConvite, ParticipantesDaConversa } from "@/components/inbox/ParticipantesDaConversa";
 import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/components/inbox/MoverParaFila";
-import { DialButton } from "@/components/voice/DialButton";
-import { VideoCallButton } from "@/components/inbox/VideoCallButton";
-import { ItemReservarServico, ReservarServicoNaConversa } from "@/components/agenda/ReservarServicoNaConversa";
-import { motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
@@ -218,9 +214,6 @@ export function ConversationHeader({
   // quem entrou, por exemplo — fica invisível para leitores de tela e para o
   // e2e. Aqui o item só levanta a bandeira e o menu fecha como qualquer outro.
   const [conviteAberto, setConviteAberto] = useState(false);
-  // A folha de reserva segue o MESMO desenho do convite: o item do ⋯ só levanta
-  // a bandeira, a folha mora fora do menu e o menu fecha como qualquer outro.
-  const [reservaAberta, setReservaAberta] = useState(false);
   // A FILA (#3876): o item do ⋯ só levanta a bandeira — o diálogo mora fora do
   // menu, pelo mesmo motivo do convite acima.
   const [filaAberta, setFilaAberta] = useState(false);
@@ -299,9 +292,6 @@ export function ConversationHeader({
     isMineAssigned ||
     (user.is_platform_admin && !user.support) ||
     (activeOrg != null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
-  // Reservar exige papel de atendente (o mesmo gate da rota); grupo não é pessoa.
-  const podeReservar =
-    !conversation.is_group && !!c?.id && activeOrg != null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent;
   /**
    * EXPORTAR CONVERSA (#1982, F1) — o MESMO gate da rota, e nada além dele.
    *
@@ -876,23 +866,6 @@ export function ConversationHeader({
                 </Link>
               </DropdownMenuItem>
             )}
-            {/* A chamada usa o telefone da ficha, mesmo quando o contato chegou
-                por outro canal. Grupos não representam uma pessoa para ligar. */}
-            {!conversation.is_group && c?.id && (
-              <DialButton contactId={c.id} hasPhone={!!c.phone_number} comoItemDeMenu />
-            )}
-            {podeReservar && <ItemReservarServico onSelect={() => setReservaAberta(true)} />}
-            {/* Vídeo: sem JITSI_SERVER_URL o componente devolve `null` e o item
-                não existe — o menu não promete o que a instalação não tem. */}
-            <VideoCallButton
-              conversationId={conversation.id}
-              provider={conversation.channel_sessions?.provider ?? null}
-              lastInboundAt={conversation.last_inbound_at}
-              agora={agora}
-              bloqueio={motivoDoContato(c, t)}
-              encerrada={status === "closed"}
-              comoItemDeMenu
-            />
             {/* ATENDIMENTO CONJUNTO (#2542): o convite é ação, a presença é
                 informação — a presença ficou na barra (`modo="presenca"`) e o
                 convite vira item daqui. O diálogo NÃO mora dentro do menu: ver
@@ -1140,16 +1113,6 @@ export function ConversationHeader({
           filaAtual={conversation.sector_id ?? null}
           aberto
           onAbertoChange={setFilaAberta}
-        />
-      )}
-      {podeReservar && c?.id && activeOrg && (
-        <ReservarServicoNaConversa
-          key={`${activeOrg.orgId}:${conversation.id}`}
-          contactId={c.id}
-          conversationId={conversation.id}
-          contactName={displayName}
-          aberto={reservaAberta}
-          onAbertoChange={setReservaAberta}
         />
       )}
       <AlertDialog open={confirmFecharOpen} onOpenChange={setConfirmFecharOpen}>

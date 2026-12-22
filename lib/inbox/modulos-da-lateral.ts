@@ -66,24 +66,14 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 export const MODULOS_DA_LATERAL = [
   "contato",
   "anotacoes",
-  // As duas fontes de etiqueta num bloco só (#5212, item 3), na posição em que
-  // as do contato já estavam: agrupar não reordena a lateral.
   "tags",
   "carteira",
-  "anuncio",
-  "perfil-enriquecido",
   "demandas",
-  "tarefas",
   "followup",
   "memoria",
   "roteiros",
   "leads",
   "compras",
-  // A estadia do contato (módulo opcional Hotelaria, T7). O bloco só desenha
-  // com a capacidade `hotelaria` ligada, e o diálogo só o oferece nesse caso
-  // (`CAPACIDADE_DO_MODULO`): para quem não é hotel, a lateral é a de sempre.
-  "hospedagem",
-  "pedidos",
   "atividade",
   "acervo",
 ] as const;
@@ -104,30 +94,17 @@ export const ROTULO_DO_MODULO: Record<IdModuloDaLateral, string> = {
   anotacoes: "Anotações do cliente",
   tags: "Tags",
   carteira: "Carteira",
-  anuncio: "Anúncio de origem",
-  "perfil-enriquecido": "Sobre a empresa",
   demandas: "Demandas abertas",
-  tarefas: "Tarefas desta demanda",
   followup: "Follow-up",
   memoria: "Memória do contato",
   roteiros: "Respostas dos roteiros de atendimento",
   leads: "Negócios recentes",
   compras: "Últimas compras",
-  hospedagem: "Hospedagem",
-  pedidos: "Pedidos recentes",
   atividade: "Atividade",
   acervo: "Acervo",
 };
 
-/**
- * Os blocos que só existem com uma CAPACIDADE da organização ligada (o mesmo
- * `capacidades_ligadas` que esconde o menu). Sem ela, o bloco não desenha nada
- * e o diálogo "Personalizar lateral" não o oferece — ninguém escolhe a posição
- * de um bloco que não vê.
- */
-export const CAPACIDADE_DO_MODULO: Partial<Record<IdModuloDaLateral, CapacidadeDaOrganizacao>> = {
-  hospedagem: "hotelaria",
-};
+export const CAPACIDADE_DO_MODULO: Partial<Record<IdModuloDaLateral, CapacidadeDaOrganizacao>> = {};
 
 /**
  * Os módulos que esta organização pode ver, na ordem recebida — o que o

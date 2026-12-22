@@ -4,12 +4,7 @@ import { BotaoMarcarSemInteresse } from "@/components/contacts/BotaoMarcarSemInt
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { AcervoSearch } from "./AcervoSearch";
-import { LeadEnrichment } from "./LeadEnrichment";
-import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
-import { HospedagemDoContato } from "./HospedagemDoContato";
-import type { ProspectEnrichment } from "@/lib/prospecting/schema";
-import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
 import type { SituacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -41,7 +36,6 @@ import { lerCampoDeMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda
 import { MOEDA_PADRAO, formatValorDoNegocio, simboloDaMoeda } from "@/lib/money";
 import { ConversationTagsEditor } from "./ConversationTagsEditor";
 import { ContactTagsEditor } from "./ContactTagsEditor";
-import { ChecklistDoCard } from "./ChecklistDoCard";
 import { FollowupDoContato } from "./FollowupDoContato";
 import { DialogoDosModulos } from "./DialogoDosModulos";
 import { PainelDoContatoAbas } from "./painel-do-contato-abas";
@@ -1267,17 +1261,11 @@ export function CRMSidePanel({
   }, [conversation, contactId, desfechoDraft]);
 
 
-  const [enrichment, setEnrichment] = useState<(ProspectEnrichment & { collected_at: string }) | null>(null);
-  const [enrichmentError, setEnrichmentError] = useState(false);
-  const [personalizacao, setPersonalizacao] =
-    useState<PersonalizacaoProspeccao | null>(null);
   const [leads, setLeads] = useState<LeadRow[] | null>(null);
-  const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [activities, setActivities] = useState<ActivityRow[] | null>(null);
   const [demandas, setDemandas] = useState<DemandaRow[] | null>(null);
   const [fatos, setFatos] = useState<Array<{ id: string; headline: string; body: string }>>([]);
   const [historico, setHistorico] = useState<Array<{ id: string; desfecho: string; fechada_em: string }>>([]);
-  const [anuncios, setAnuncios] = useState<{ origem: AnuncioDeOrigem | null; recente: AnuncioMaisRecente | null }>({ origem: null, recente: null });
   // A recusa de ofertas, decidida no servidor (`crm-summary`). `undefined` = ainda não
   // lida (ou a leitura falhou): nesse estado o botão NÃO aparece, para não oferecer
   // gravar uma recusa por cima de outra que a tela não conseguiu ver.
@@ -1349,11 +1337,9 @@ export function CRMSidePanel({
   useEffect(() => {
     if (!contactId) {
       setLeads(null);
-      setOrders(null);
       setActivities(null);
       setDemandas(null);
       setFatos([]); setHistorico([]);
-      setAnuncios({ origem: null, recente: null });
       setLeadAtivoId(null);
       idsDeNegocioVistos.current.clear();
       procurarNovoNegocio.current = false;
@@ -1376,26 +1362,17 @@ export function CRMSidePanel({
       try {
         const r = await apiClient.get<{
           data: {
-            enrichment?: (ProspectEnrichment & { collected_at: string }) | null;
-            enrichment_error?: boolean;
-            personalizacao?: PersonalizacaoProspeccao | null;
             leads: LeadRow[];
-            orders: OrderRow[];
             activities: ActivityRow[];
             demandas: DemandaRow[];
             fatos?: Array<{ id: string; headline: string; body: string }>;
             historico?: Array<{ id: string; desfecho: string; fechada_em: string }>;
-            anuncio_de_origem?: AnuncioDeOrigem | null;
-            anuncio_mais_recente?: AnuncioMaisRecente | null;
             recusa_de_ofertas?: SituacaoDaRecusaDeOfertas;
           };
         }>(`/api/v1/contacts/${contactId}/crm-summary`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         contatoLido.current = contactId;
         setSummaryContactId(contactId);
-        setEnrichment(r.data.enrichment ?? null);
-        setEnrichmentError(r.data.enrichment_error ?? false);
-        setPersonalizacao(r.data.personalizacao ?? null);
         setLeads(r.data.leads);
         // A TROCA DE FUNIL cria um negócio que ESTE painel nunca viu, e o
         // diálogo reusado do Kanban não devolve o id dele. O negócio novo é o
@@ -1409,7 +1386,6 @@ export function CRMSidePanel({
           if (novo) setLeadAtivoId(novo.id);
         }
         idsDeNegocioVistos.current = idsAgora;
-        setOrders(r.data.orders);
         setActivities(r.data.activities);
         // `?? []` e não `?? null`: aqui a leitura DEU CERTO. Cair em `null`
         // faria a lista vazia se disfarçar do terceiro estado e o painel
@@ -1417,7 +1393,6 @@ export function CRMSidePanel({
         // que é o caso saudável.
         setDemandas(r.data.demandas ?? []);
         setFatos(r.data.fatos ?? []); setHistorico(r.data.historico ?? []);
-        setAnuncios({ origem: r.data.anuncio_de_origem ?? null, recente: r.data.anuncio_mais_recente ?? null });
         setRecusaDeOfertas(r.data.recusa_de_ofertas);
       } catch {
         if (controller.signal.aborted) return;
@@ -1441,11 +1416,9 @@ export function CRMSidePanel({
         contatoLido.current = null;
         setErro(true);
         setLeads(null);
-        setOrders(null);
         setActivities(null);
         setDemandas(null);
         setFatos([]); setHistorico([]);
-        setAnuncios({ origem: null, recente: null });
         setRecusaDeOfertas(undefined);
       }
     }
@@ -1496,8 +1469,8 @@ export function CRMSidePanel({
   const sectionsLoading = useMemo(
     () =>
       !erro &&
-      (summaryContactId !== contactId || (leads === null && orders === null && activities === null && demandas === null)),
-    [erro, summaryContactId, contactId, leads, orders, activities, demandas],
+      (summaryContactId !== contactId || (leads === null && activities === null && demandas === null)),
+    [erro, summaryContactId, contactId, leads, activities, demandas],
   );
 
   /**
@@ -1600,7 +1573,6 @@ export function CRMSidePanel({
             contactId={contactId}
           />
           <div className="flex flex-wrap gap-2 pt-1">
-            {contactId&&conversation?<Link className="underline" href={`/app/agenda?contato=${contactId}&conversa=${conversation.id}`}>{t("Marcar compromisso")}</Link>:null}
             <Button
               size="sm"
               variant="outline"
@@ -1738,24 +1710,6 @@ export function CRMSidePanel({
       </section>
     ) : null,
 
-    anuncio:
-      contactId && summaryContactId === contactId && !erro ? (
-        <AnuncioDoContato contactId={contactId} origem={anuncios.origem} recente={anuncios.recente} />
-      ) : null,
-
-    "perfil-enriquecido": (
-      <>
-        <LeadEnrichment
-          data={summaryContactId === contactId && !erro && !contact?.is_anonymized ? enrichment : null}
-          loading={sectionsLoading}
-          error={erro || (summaryContactId === contactId && enrichmentError)}
-          onRetry={recarregar}
-          sobrescritaVocabulario={personalizacao?.vocabulario ?? null}
-        />
-        <Separator />
-      </>
-    ),
-
     /* ANTES dos negócios de propósito (doutrina cap. 5): lead é o negócio,
        conversa é o canal, demanda é o que precisa acabar. Quem abre esta
        conversa está atendendo alguém que pediu alguma coisa — a primeira
@@ -1820,12 +1774,6 @@ export function CRMSidePanel({
         )}
       </section>
     ),
-
-    /* A TAREFA DO ATENDIMENTO (#2818): fica logo DEPOIS da demanda porque é
-       dela que a tarefa pende — e traz o PRÓPRIO divisor. Sem demanda vigente,
-       a seção mostra as tarefas abertas do contato (#4630). Só a demanda vigente AINDA ABERTA
-       (`current_demanda_id` continua apontando depois de "Encerrar demanda"). */
-    tarefas: <ChecklistDoCard leadId={negocioAtivoId} podeEditar={podeCriarTarefa} />,
 
     /* O FOLLOW-UP NA CONVERSA (#3178): a seção se AUTO-OCULTA quando não há
        enrollment vivo nem fluxo ativo.
@@ -1917,48 +1865,6 @@ export function CRMSidePanel({
         <Separator />
       </>
     ) : null,
-
-    /* HOSPEDAGEM (módulo opcional Hotelaria, T7): a estadia do contato. O bloco
-       some sozinho sem a capacidade `hotelaria` — o Separator vai junto. */
-    hospedagem:
-      contactId && !contact?.is_anonymized && capacidades.includes("hotelaria") ? (
-        <HospedagemDoContato contactId={contactId} comSeparador />
-      ) : null,
-
-    pedidos: (
-      <>
-        <section data-testid="inbox-pedidos">
-          <h3 className="text-xs font-semibold text-text">
-            {t("Pedidos recentes")}
-          </h3>
-          {sectionsLoading ? (
-            <Skeleton className="mt-2 h-14 w-full" />
-          ) : orders && orders.length > 0 ? (
-            <ul className="mt-2 space-y-1.5">
-              {orders.map((o) => (
-                <li
-                  key={o.id}
-                  className="flex items-center justify-between rounded-md border border-border p-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 truncate font-medium">
-                      <Receipt size={11} weight="regular" aria-hidden />
-                      {o.external_id ?? o.id.slice(0, 8)}
-                    </div>
-                    <div className="text-muted-foreground">
-                      {o.status ?? "—"} · {formatMoney(o.total_cents, o.currency)}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <SemLista vazio="Sem pedidos." erro={erro} onTentarDeNovo={() => setTentativa((n) => n + 1)} />
-          )}
-        </section>
-        <Separator />
-      </>
-    ),
 
     atividade: (
       <>

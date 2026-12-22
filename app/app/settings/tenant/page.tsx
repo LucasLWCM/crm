@@ -1,6 +1,3 @@
-import { AssistenteDaEmpresaForm } from "./_assistente";
-import { moduloLigado } from "@/lib/instalacao/modulos";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
@@ -8,11 +5,8 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { alineasDoArt15Visiveis, art15DoControlador } from "@/lib/legal/art15";
 import { moedaServidaOu } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
-import { Art15Form } from "./_art15";
-import { CatalogoDaEmpresaForm } from "./_catalogo";
 import { ZonaDePerigoDaOrganizacao } from "./_danger-zone";
 import { InboxDaEmpresaForm } from "./_inbox";
 import { TenantForm } from "./_form";
@@ -20,7 +14,6 @@ import { InterfaceDaEmpresaForm } from "./_interface";
 import { PerfisDoTextoRetidoForm } from "./_permissoes";
 import { perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { camposDoNegocioDosFunis } from "@/lib/leads/compras-do-contato";
-import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 
 export const dynamic = "force-dynamic";
 
@@ -69,18 +62,13 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
-  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
   const idioma = user.idioma;
-  // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
-  // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
-  // deixou a alínea em branco.
-  const alineas = row ? art15DoControlador(row.settings) : null;
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
       <CabecalhoDaSubTela titulo={traduzir("Organização", idioma)} idioma={idioma}>
         <p className="text-sm text-muted-foreground">
-          {traduzir("Dados da empresa, retenção de mídia, DPO. Admin only.", idioma)}
+          {traduzir("Dados da empresa e preferências da interface.", idioma)}
         </p>
       </CabecalhoDaSubTela>
       {row && (
@@ -107,16 +95,6 @@ export default async function TenantSettingsPage() {
           }}
         />
       )}
-      {row && alineas && alineasDoArt15Visiveis(row.country) && (
-        <Art15Form
-          pais={row.country}
-          initial={{
-            finalidades: alineas.finalidades ?? "",
-            destinatarios: alineas.destinatarios ?? "",
-            prazo_conservacao: alineas.prazo_conservacao ?? "",
-          }}
-        />
-      )}
       {row && (
         <InterfaceDaEmpresaForm
           initial={row.interface_settings}
@@ -124,25 +102,8 @@ export default async function TenantSettingsPage() {
           camposDeCompra={camposDeCompra}
         />
       )}
-      {ofereceAssistente && (
-        <AssistenteDaEmpresaForm
-          key={activeOrg.orgId}
-          organizacao={activeOrg.orgId}
-          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
-        />
-      )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
-      {/* Permissões (#4500): quem pode revelar o texto de uma mensagem que o
-          contato apagou. Abre VAZIA — o admin marca e salva. */}
       {row && <PerfisDoTextoRetidoForm inicial={perfisDoTextoRetido(row.settings)} />}
-      {row && (
-        <CatalogoDaEmpresaForm
-          inicial={{
-            apresentacao: capacidadesLigadas(row.settings, []).includes("apresentacao_do_catalogo"),
-            capacidade: capacidadesLigadas(row.settings, []).includes("capacidade_do_produto"),
-          }}
-        />
-      )}
       {row && <ZonaDePerigoDaOrganizacao displayName={row.display_name} />}
     </div>
   );

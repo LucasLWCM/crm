@@ -63,7 +63,6 @@ import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { TelefonesDaFicha } from "@/components/contacts/TelefonesDaFicha";
 import { DocumentoDaFicha } from "@/components/contacts/DocumentoDaFicha";
 import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
-import { DialButton } from "@/components/voice/DialButton";
 import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
 import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
@@ -430,7 +429,6 @@ export function ContactDetailClient({
             {/* SEM INTERESSE (decisão D3): quem ouviu o "não" registra. Confirma antes,
                 porque só um administrador desfaz (aba LGPD). Não bloqueia o contato. */}
             {!recusouOfertas && podeMarcarSemInteresse && <BotaoMarcarSemInteresse contactId={contactId} />}
-            <DialButton contactId={contactId} hasPhone={!!contact.phone_number} />
             {podeJuntar && (
               <Button
                 variant="outline"

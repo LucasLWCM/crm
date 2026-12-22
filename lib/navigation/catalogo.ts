@@ -169,6 +169,7 @@ export const NAV_CATALOG = [
     group: "ia",
     section: "Provedores e custos",
     minRole: "admin",
+    sidebar: true,
   },
   {
     href: "/app/ai/providers",
@@ -178,6 +179,7 @@ export const NAV_CATALOG = [
     group: "ia",
     section: "Provedores e custos",
     minRole: "admin",
+    sidebar: true,
   },
   {
     href: "/app/ai/usage",

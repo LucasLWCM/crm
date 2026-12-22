@@ -1,28 +1,14 @@
-import { LOGOTIPO, SIMBOLO } from "@/lib/branding/desenho";
 import { cn } from "@/lib/utils";
 
 /**
- * A marca do PRODUTO desenhada em SVG inline — o que a tela mostra quando
- * ninguém configurou marca própria (`marcaEhADoProduto`, em `lib/branding.ts`).
- *
- * Inline, e não `<img src="/algo.svg">`, por três motivos:
- *  - as cores seguem o TEMA: sálvia mais clara e nome em creme no escuro, como
- *    a régua do produto já define — um arquivo estático teria uma cor só;
- *  - nada em `public/`: um `.svg` fixo ali seria servido na instalação de um
- *    revendedor que configurou a marca dele (ver `lib/branding/desenho.ts`);
- *  - a barra lateral já usa `<img>` para o logo CONFIGURADO, e o e2e
- *    `marca-logo.spec.ts` mede "barra sem `<img>`" como "sem logo do
- *    revendedor". Um `<img>` do produto ali faria a spec medir a coisa errada.
- *
- * O texto alternativo é o `nome` que a tela já resolveu — nunca uma string
- * fixa, para que a catraca de marca (`tests/unit/branding.test.ts`) continue
- * contando ZERO ocorrências fora de `lib/branding.ts`.
+ * Marca do produto — Auto AI CRM (identidade visual Atemporal Salon).
+ * Emblema geométrico minimalista + tipografia limpa que segue o tema claro/escuro
+ * e a cor de destaque configurada pela organização.
  */
 
 type Props = {
   readonly nome: string;
   readonly className?: string;
-  /** `true` quando o texto ao lado já nomeia a marca — evita ler duas vezes. */
   readonly decorativo?: boolean;
 };
 
@@ -30,10 +16,6 @@ const SIMBOLO_CLARO_ESCURO = "fill-[#506d48] dark:fill-[#82a077]";
 const NOME_CLARO_ESCURO = "fill-[#1c1a16] dark:fill-[#f5f4ef]";
 const SUFIXO_CLARO_ESCURO = "fill-[#5d594f] dark:fill-[#8e8b7f]";
 
-// As classes acima repetem os hexes de `CORES_DA_MARCA` porque o Tailwind só
-// gera utilitário para valor LITERAL no fonte. Quem impede os dois de divergirem
-// é `tests/unit/marca-do-produto.test.tsx`, que compara as classes à paleta —
-// e não uma asserção em runtime: um throw aqui derrubaria a casca inteira.
 export const CLASSES_DE_COR = {
   simbolo: SIMBOLO_CLARO_ESCURO,
   nome: NOME_CLARO_ESCURO,
@@ -46,44 +28,37 @@ function acessibilidade(nome: string, decorativo: boolean) {
     : ({ role: "img", "aria-label": nome } as const);
 }
 
-/** O símbolo sozinho — para a barra recolhida, avatar e cantos apertados. */
+/** Emblema minimalista (A estilizado com centelha IA) para barra recolhida e ícones. */
 export function SimboloDoProduto({ nome, className, decorativo = false }: Props) {
   return (
     <svg
-      viewBox={SIMBOLO.viewBox}
+      viewBox="0 0 32 32"
       className={cn("shrink-0", className)}
       {...acessibilidade(nome, decorativo)}
     >
-      <g data-marca-parte="simbolo" className={SIMBOLO_CLARO_ESCURO} transform={SIMBOLO.transform}>
-        <path d={SIMBOLO.d} />
-        <rect {...SIMBOLO.modulo} />
+      <g data-marca-parte="simbolo" className={SIMBOLO_CLARO_ESCURO}>
+        <rect x="2" y="2" width="28" height="28" rx="8" fillOpacity="0.14" />
+        <path d="M16 7.5L9.5 23.5H12.7L14.1 19.8H17.9L19.3 23.5H22.5L16 7.5ZM15.1 17.1L16 14.4L16.9 17.1H15.1Z" />
+        <circle cx="23.5" cy="8.5" r="2.1" />
       </g>
     </svg>
   );
 }
 
-/** Símbolo + nome — para a barra aberta e a fachada de entrada. */
+/** Logotipo completo — emblema + Auto AI CRM — para a barra lateral e tela de login. */
 export function LogotipoDoProduto({ nome, className, decorativo = false }: Props) {
   return (
-    <svg
-      viewBox={LOGOTIPO.viewBox}
-      className={cn("shrink-0", className)}
+    <span
+      className={cn("inline-flex items-center gap-2.5 select-none", className)}
       {...acessibilidade(nome, decorativo)}
     >
-      <g data-marca-parte="simbolo" className={SIMBOLO_CLARO_ESCURO} transform={LOGOTIPO.simbolo.transform}>
-        <path d={LOGOTIPO.simbolo.d} />
-        <rect {...LOGOTIPO.simbolo.modulo} />
-      </g>
-      <g data-marca-parte="nome" className={NOME_CLARO_ESCURO}>
-        {LOGOTIPO.nome.map((g) => (
-          <path key={g.transform} transform={g.transform} d={g.d} />
-        ))}
-      </g>
-      <g data-marca-parte="sufixo" className={SUFIXO_CLARO_ESCURO}>
-        {LOGOTIPO.sufixo.map((g) => (
-          <path key={g.transform} transform={g.transform} d={g.d} />
-        ))}
-      </g>
-    </svg>
+      <SimboloDoProduto nome={nome} decorativo className="h-7 w-7" />
+      <span className="flex items-baseline gap-1.5 tracking-tight">
+        <span className="text-[15px] font-semibold text-foreground">Auto AI</span>
+        <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+          CRM
+        </span>
+      </span>
+    </span>
   );
 }
