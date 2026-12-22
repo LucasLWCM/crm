@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { ContadorDaFila } from "@/components/shell/ContadorDaFila";
-import { ContadorDeCasos } from "@/components/shell/ContadorDeCasos";
 import { GavetaDeNavegacao } from "@/components/shell/MobileSidebar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -187,7 +186,6 @@ export function BarraInferior() {
                   contagem exata continua no `aria-label` do próprio contador.
                 */}
                 {aba.contador === "fila" && <ContadorDaFila compacto />}
-                {aba.contador === "casos" && <ContadorDeCasos compacto />}
               </Link>
             </li>
           );

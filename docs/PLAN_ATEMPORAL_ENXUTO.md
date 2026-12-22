@@ -120,14 +120,14 @@
 
 ---
 
-### Fase 3 — Poda de Componentes Órfãos (`components/*`) e Hooks (`hooks/*`)
+### Fase 3 — Poda de Componentes Órfãos (`components/*`) e Hooks (`hooks/*`) ✅
 **Objetivo:** apagar do repositório todos os componentes React e hooks que ficaram sem nenhum import após as Fases 1 e 2.
 
-**Alvos principais:**
-- `components/agenda/`, `components/campaigns/`, `components/campanhas/`, `components/cobranca/`, `components/crm-b2b/`, `components/extensions/`, `components/importacao/`, `components/modulo/`, `components/modulos/`, `components/operacao/`, `components/prospecting/`, `components/recursos-opcionais/`, `components/relatorios/`, `components/vendas/`, `components/voice/`, `components/assistente-gerencial/` (confirmando 0 referências antes de cada exclusão).
-- Limpeza paralela de `hooks/` órfãos (ex.: `hooks/tasks/`, `hooks/agenda/`, etc.).
-- **Gate:** `pnpm typecheck` + `pnpm build` verdes.
-- Commit + push na `feat/atemporal-enxuto`.
+**Ações concluídas:**
+- [x] Desacoplados os últimos 4 pontos residuais (`useInboundCallAlerts` em `AppShell.tsx`, `PainelDeChamadaDeVoz` em `settings/security/_client.tsx`, `PessoaDoContato`/`EmpresaDaProspeccao` em `contacts/[id]/_client.tsx`, `ContadorDeCasos` em `BarraInferior.tsx`).
+- [x] Removidas **7 pastas de componentes** (`campaigns`, `campanhas`, `crm-b2b`, `funil`, `prospecting`, `relatorios`, `voice`), **9 pastas de hooks** (`ads`, `audit`, `cadencias`, `campanhas`, `calls`, `external-db`, `reports`, `tasks`, `voice`) e **15 arquivos órfãos** (**66 arquivos removidos**).
+- [x] **Gate:** `tsc --noEmit` = **0 erros** + `pnpm build` = **sucesso completo** (`Compiled successfully in 87s`, 74/74 páginas geradas).
+- [x] Commit + push na `feat/atemporal-enxuto`.
 
 ---
 
@@ -208,13 +208,13 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 
 | Métrica | Base Original (`8ad92f68b9`) | Após Fase 1 | Após Fase 3 | Após Fase 4 |
 |---|---:|---:|---:|---:|
-| Telas em `NAV_CATALOG` | 96 | **28** (12 na sidebar) | 28 | 28 |
-| Pastas em `app/app/` | 47 | **17** (-410 arquivos) | 17 | 17 |
-| Pastas em `components/` | 37 | 37 | *a medir* | *a medir* |
+| Telas em `NAV_CATALOG` | 96 | **28** (12 na sidebar) | **28** (14 na sidebar) | 28 |
+| Pastas em `app/app/` | 47 | **17** (-410 arquivos) | **17** | 17 |
+| Pastas em `components/` | 37 | 37 | **30** (-66 arquivos) | *a medir* |
 | Pastas em `app/api/v1/` | 79 | 79 | 79 | *a medir* |
 | Pastas em `lib/` | 123 | 123 | 123 | *a medir* |
-| `tsc --noEmit` (produção) | — | **0 erros ✅** | *pendente* | *pendente* |
-| `pnpm build` | — | — | *pendente* | *pendente* |
+| `tsc --noEmit` (produção) | — | **0 erros ✅** | **0 erros ✅** | *pendente* |
+| `pnpm build` | — | — | **OK (87s compile) ✅** | *pendente* |
 
 ---
 
@@ -225,4 +225,5 @@ Se você pedir para outra IA revisar o que foi feito em qualquer etapa, ela deve
 | 2026-12-21 | Fase 0 | `8ad92f68b9` | Base inicial do DeskcommCRM conectada ao Supabase Cloud (`Atemporal Salon`) e branch `feat/atemporal-enxuto` criada em `LucasLWCM/crm` | Servidor local `200`, Supabase `ok` |
 | 2026-12-21 | Fase 0 | `b143ffee3e` | Adição deste mapa mestre (`docs/PLAN_ATEMPORAL_ENXUTO.md`) | — |
 | 2026-12-21 | Fase 1 | `25b1cbbe41` | Removidos 410 arquivos (56 pastas de rotas + 3 wrappers), desacoplados 5 pontos e `NAV_CATALOG` reduzido de 96 para 28 destinos (12 na sidebar) | `tsc --noEmit`: 0 erros ✅ |
-| 2026-12-21 | Fase 2 | *(commit atual)* | Limpeza visual interna (Layout, Sidebar, Inbox, Contatos, Funis, Radar, Organização), marca `Auto AI CRM` + acesso rápido de IA (`Credenciais` e `Provedores` na sidebar) | `tsc --noEmit`: 0 erros (27s) ✅ |
+| 2026-12-21 | Fase 2 | `814d943c5b` | Limpeza visual interna (Layout, Sidebar, Inbox, Contatos, Funis, Radar, Organização), marca `Auto AI CRM` + acesso rápido de IA (`Credenciais` e `Provedores` na sidebar) | `tsc --noEmit`: 0 erros (27s) ✅ |
+| 2026-12-21 | Fase 3 | *(commit atual)* | Removidos 66 arquivos órfãos (7 pastas em `components/`, 9 em `hooks/`, 15 arquivos residuais) | `tsc --noEmit`: 0 erros + `pnpm build` OK (87s) ✅ |

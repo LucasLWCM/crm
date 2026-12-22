@@ -65,8 +65,6 @@ import { DocumentoDaFicha } from "@/components/contacts/DocumentoDaFicha";
 import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
-import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
-import { PessoaDoContato } from "@/components/crm-b2b/PessoaDoContato";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
 import { useTiposDeLink } from "@/hooks/leads/useTiposDeLink";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -662,37 +660,6 @@ export function ContactDetailClient({
             valores={contact.custom_fields}
             moeda={activeOrg?.currency ?? MOEDA_PADRAO}
           />
-          {/* DE QUEM É ESTE TELEFONE (issue #3198): só com o módulo "Empresas e
-              pessoas" ligado. Desligado, nada é montado e nenhuma rota B2B é
-              chamada — a ficha fica exatamente como era. Logo abaixo dos dados do
-              contato, antes da Carteira: no B2B, "quem é e de que empresa" vem
-              antes de "quem atende". */}
-          {b2b && !contact.is_anonymized && (
-            <div className="mt-4">
-              <PessoaDoContato
-                contactId={contactId}
-                podeEditar={Boolean(
-                  (user.is_platform_admin && !user.support) ||
-                    (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
-                )}
-                podeCriarPessoa={Boolean(
-                  (user.is_platform_admin && !user.support) ||
-                    (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
-                )}
-                nomeSugerido={nomeDoContato(contact) ?? ""}
-              />
-              {/* #3198, fatia 3: o contato que veio da prospecção vira Empresa. */}
-              <div className="mt-4">
-                <EmpresaDaProspeccao
-                  contactId={contactId}
-                  podeCriar={Boolean(
-                    (user.is_platform_admin && !user.support) ||
-                      (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
-                  )}
-                />
-              </div>
-            </div>
-          )}
           {/* CARTEIRA DO CLIENTE (#2591): de quem é este cliente. Fica na Visão
               geral, junto dos dados que dizem "quem é esta pessoa" — quem atende
               responde a pergunta antes de prometer o negócio, e o seletor de dono

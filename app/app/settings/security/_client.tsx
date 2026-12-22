@@ -28,7 +28,6 @@ import {
 } from "@/app/actions/auth/politicaDeMfa";
 import { ROTULO_DO_PAPEL } from "@/lib/auth/types";
 import type { PapelMinimoDeMfa } from "@/lib/auth/politica-mfa";
-import { PainelDeChamadaDeVoz } from "@/components/voice/PainelDeChamadaDeVoz";
 import { useT } from "@/hooks/i18n/useT";
 
 export function SecurityClient({
@@ -269,8 +268,6 @@ export function SecurityClient({
       {/* Chamada de voz: a outra decisão de RISCO da organização que vive
           nesta tela. Ele mesmo decide se aparece — some quando a instalação
           não tem a feature ou quem lê não pode enxergá-la. */}
-      <PainelDeChamadaDeVoz />
-
       {mfaEnrolled ? (
         <Card className="space-y-3 p-6">
           <h2 className="text-sm font-semibold">{t("Dispositivos confiáveis")}</h2>
