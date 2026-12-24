@@ -1,9 +1,10 @@
 # Stack local enxuta de WhatsApp (WAHA) + Redis/SRH para o Auto AI CRM (Atemporal Salon).
 #
 # Como o Supabase roda online (Cloud) e o Next.js (`pnpm dev`) roda direto no host
-# na porta 3000, este compose sobe APENAS os 3 serviços leves de infraestrutura:
+# na porta 3000, este compose sobe APENAS os 4 serviços leves de infraestrutura:
 #   - waha  (WhatsApp NOWEB, porta local 127.0.0.1:3030 -> container :3000)
 #   - redis (fila/cache leve em memória)
+#   - fresha-api (agenda da Fresha, 127.0.0.1:8000)
 #   - srh   (HTTP bridge compatível com Upstash em 127.0.0.1:8079 -> container :80)
 #
 # Uso (a partir da pasta DeskcommCRM):
@@ -69,6 +70,24 @@ services:
       redis:
         condition: service_healthy
 
+  # Agenda da Fresha (fresha_api/). Só a rede interna a alcança; o CRM e a IA falam com ela.
+  # Os cookies e a chave ficam em fresha_api/.env, fora do Git e da imagem.
+  fresha-api:
+    image: atemporal-fresha-api:local
+    build: ./fresha_api
+    container_name: atemporal-fresha-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - atemporal-fresha-dados:/dados
+    env_file: ./fresha_api/.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      API_KEY: ${FRESHA_API_KEY}
+
 volumes:
   atemporal-waha-data:
   atemporal-waha-media:
+  atemporal-fresha-dados:

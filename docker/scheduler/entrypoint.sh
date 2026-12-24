@@ -53,14 +53,11 @@ APP_ORIGIN="http://app:3000"
 # 5 min e uma varredura por minuto seriam 60 varreduras/h em toda instalação
 # para um prazo que a maioria deixa em dezenas de minutos.
 CRONS="
-* * * * *|240|api/v1/cron/prospecting
 * * * * *|25|api/v1/cron/agent-dispatcher
 * * * * *|25|api/v1/cron/followup-flow-worker
 * * * * *|45|api/v1/cron/event-log-drain
 * * * * *|25|api/v1/cron/routing-worker
 */5 * * * *|25|api/v1/cron/recover-stuck-messages
-*/5 * * * *|25|api/v1/cron/recover-stuck-calls
-* * * * *|25|api/v1/cron/proposta-travada
 * * * * *|45|api/v1/cron/webhook-replay
 */5 * * * *|25|api/v1/cron/storage-redaction?limit=50
 */5 * * * *|25|api/v1/cron/snooze-watcher
@@ -75,12 +72,6 @@ CRONS="
 # a descrição da foto que chegou quando a empresa ainda não tinha quem a lesse.
 # Barato: um índice parcial vazio na maioria das instalações.
 */5 * * * *|25|api/v1/cron/media-leitura-adiada
-# A CAMPANHA. Minuto a minuto, e a rodada manda no máximo uma mensagem por
-# número: é o cron que dá a cadência base, e o ritmo da campanha e do canal
-# (channel_knobs + pacing_ledger) só sabem torná-la mais lenta.
-* * * * *|45|api/v1/cron/campaign-worker
-# Módulo opcional: não instalado, só lê a lista de módulos e sai, sem tocar nas tabelas dele.
-* * * * *|55|api/v1/cron/cadencia-worker
 * * * * *|50|api/v1/cron/mensagens-agendadas
 */5 * * * *|60|api/v1/cron/webhook-log-retention
 # OAuth por contato dos servidores MCP do agente (migration 9095): revoga no
@@ -95,42 +86,6 @@ CRONS="
 # paralelo.
 * * * * *|25|api/v1/cron/channel-pause-scheduler
 */10 * * * *|60|api/v1/cron/contact-avatars
-*/10 * * * *|60|api/v1/cron/agenda-google-refresh
-* * * * *|90|api/v1/cron/agenda-google-sync
-# Ocupação do Outlook (#1754). Cada agenda só é relida 5 min depois da última
-# leitura; a batida de minuto serve para escalonar as conexões em lotes.
-* * * * *|90|api/v1/cron/agenda-microsoft-sync
-# A IDA. Cadência mais curta que a volta de propósito: quem marcou pela tela
-# espera ver o compromisso no celular dele em minutos, e a ida é barata (só
-# manda o que mudou). A volta é cara — varre calendário inteiro — e por isso
-# roda a cada 15.
-*/5 * * * *|60|api/v1/cron/agenda-google-push
-# O LEMBRETE. A cada 5 minutos porque a antecedência é escolhida pelo dono no
-# tipo de agendamento; uma varredura mais lenta transformaria avisar 30 minutos
-# antes em avisar entre 30 e 45 minutos antes. Barato: só olha compromisso
-# confirmado, futuro e ainda não avisado.
-*/5 * * * *|45|api/v1/cron/agenda-reminder
-# O ROBÔ DO AMIGO (módulo opcional, #4227). Sem webhook do fornecedor, relê a
-# agenda de uma conexão ativa por volta. Com o módulo desligado, a rota sai na
-# primeira linha sem tocar em tabela.
-*/5 * * * *|60|api/v1/cron/amigo-sync
-# O ROBÔ DA HOTELARIA (módulo opcional). Para o adaptador de PMS que sabe buscar,
-# uma propriedade por volta relê o que mudou. Não instalado, a rota sai na
-# primeira linha; sem adaptador que sincronize, sai sem ler tabela nenhuma.
-*/10 * * * *|120|api/v1/cron/hotelaria-sincronizar
-# O LEMBRETE DE TAREFA. A cada 5 minutos porque a antecedência é escolhida
-# pela PESSOA (15 min, 1 h que é o padrão, ou 1 dia): uma varredura mais lenta
-# transformaria avisar 15 minutos antes em avisar até 20. Barato: só tarefa
-# com prazo na janela, com responsável, e que ainda não virou item da Central.
-*/5 * * * *|45|api/v1/cron/task-reminder
-# A TAREFA QUE SE REPETE (#4595). De 10 em 10 minutos, e não de hora em hora: o
-# que ela decide é a hora de PAREDE escolhida pela pessoa — toda segunda às 9h —,
-# e uma varredura horária criaria a ocorrência entre as 9h e as 10h. Barato:
-# um índice parcial sobre as séries, e quem não tem série não chega ao insert.
-# Idempotente pelo índice único (recurrence_source_id, due_date) — duas rodadas
-# juntas gravam uma ocorrência só.
-*/10 * * * *|45|api/v1/cron/task-recurrence
-*/15 * * * *|45|api/v1/cron/agenda-expira-pendentes
 */15 * * * *|60|api/v1/cron/risk-watcher
 # O CASO PARADO. De hora em hora, e não a cada 5 minutos: o prazo é de 24h, e
 # uma varredura mais frequente só gastaria consulta para descobrir o mesmo nada.
@@ -149,7 +104,6 @@ CRONS="
 # prazo da chamada (45 s, lib/channels/historico/prazo.ts) com folga para o
 # banco; tests/unit/historico-cron.test.ts recusa se os dois se aproximarem.
 * * * * *|60|api/v1/cron/historico-import
-17 * * * *|60|api/v1/cron/contact-proposals-watcher
 23 * * * *|60|api/v1/cron/followup-sem-agente
 # O ANIVERSÁRIO. De hora em hora, e não uma vez ao dia, porque quem decide o
 # momento é o relógio de parede de CADA organização: a rodada só age naquela
@@ -157,17 +111,6 @@ CRONS="
 # no dia errado metade do mundo e de madrugada boa parte do resto. Barato: quem
 # não configurou a automação não chega a ser varrido.
 7 * * * *|60|api/v1/cron/contact-birthdays
-# O RESUMO DAS 7H DO AVISO DE AGENDAMENTO (0707). De dez em dez minutos pelo
-# mesmo motivo do aniversário — a hora é a do relógio de CADA organização —, e
-# mais curto porque a janela é 7h–10h: se o número estiver parado às 7h, o
-# resumo sai assim que ele voltar. Quem não ligou o aviso não chega a ser varrido.
-*/10 * * * *|60|api/v1/cron/agenda-resumo-do-dia
-# O RELATÓRIO DIÁRIO DA OPERAÇÃO. De quinze em quinze minutos pelo mesmo motivo
-# do resumo da agenda: a hora (21h por padrão) é a do relógio de CADA
-# organização, e a rodada só gera para quem passou da hora e ainda não tem o
-# relatório do dia local. Se a instalação estava parada na hora, sai na primeira
-# rodada depois. A linha única por organização e dia segura a repetição.
-*/15 * * * *|90|api/v1/cron/relatorio-operacao-diario
 # A DATA DO FUNIL (#989). Mesma cadência e mesmo motivo do aniversário: de hora
 # em hora, e quem decide o momento é o relógio de parede de CADA organização —
 # a rodada só age naquela que marca a hora da varredura. Minuto diferente do
@@ -178,42 +121,18 @@ CRONS="
 # repetição enquanto a âncora não mudar. Minuto 37, e não o 23 da data do funil:
 # as duas varrem crm_leads e não devem disputar a mesma batida num self-host pequeno.
 37 * * * *|60|api/v1/cron/lead-time-triggers
-# A COBRANCA DOS SEUS CLIENTES. De hora em hora: a reativacao chega pelo aviso
-# do provedor, em segundos, e a hora so pesa na regua, que conta em dias. Minuto
-# 43, longe das outras varreduras horarias. Chave desligada: sai na hora.
-43 * * * *|120|api/v1/cron/cobranca
 # O canal mudo (doc 11, decisão B): varredura de banco, sem rede, com régua em
 # DIAS. Diária e de madrugada porque o estado que ela lê muda em dias — de 5 em
 # 5 minutos seriam 288 varreduras para nada, e o aviso chegaria na mesma hora.
 50 5 * * *|60|api/v1/cron/canal-mudo-watcher
-0 12 * * *|60|api/v1/cron/lgpd-sla-watcher
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
 # Sincronização diária de serviços, procedimentos e preços da Fresha (04:00 MS / 05:00 Brasília).
 0 8 * * *|60|api/v1/cron/fresha-sync
+# O funil do salão pela agenda da Fresha: marcou, compareceu, faltou, cancelou ou fez avaliação.
+*/5 * * * *|120|api/v1/cron/fresha-funil
 40 4 * * *|120|api/v1/cron/data-retention
-0 8 * * *|60|api/v1/cron/proposal-expiry
-30 8 * * *|60|api/v1/cron/proposal-promised-not-created
-0 6 * * 0|60|api/v1/cron/proposal-acceptance-rate
 20 5 * * *|120|api/v1/cron/media-retention
-# AS RECORRÊNCIAS. Uma vez ao dia é o bastante: o que ela gera é uma conta a
-# pagar, e a diferença entre nascer às 5h ou às 17h não muda nada para quem paga.
-# Barato: uma consulta por instalação, e quem não tem molde nenhum sai na hora.
-50 5 * * *|60|api/v1/cron/recurring-entries
-# O CATALOGO DA REVENDA. A revenda publica o estoque num feed JSON/CSV; este
-# cron e o que faz o catalogo acompanhar sem ninguem clicar (issue #3587).
-# De 2 em 2 horas: catalogo de loja muda no ritmo do estoque, preco errado por
-# duas horas e recuperavel, e 96 buscas por dia no site da revenda seriam abuso
-# sem ganho. Minuto 25, fora das outras varreduras. Sem fonte ativa, o portao
-# catalogo_do_feed (lib/cron/piso-ocioso.ts) faz a batida sair antes de
-# qualquer leitura no banco.
-25 */2 * * *|120|api/v1/cron/catalog-feed-sync
-# A DATA DA ESTADIA (hotelaria, módulo opcional). Transforma a véspera da
-# chegada, o dia seguinte à saída e afins em evento para a automação. De hora
-# em hora, mas só age no hotel cujo relógio marca 9h, uma vez por reserva e
-# regra. Não instalado, a rota sai na primeira linha; sem regra ativa do
-# gatilho, não lê reserva nenhuma. Minuto 41, fora das outras varreduras.
-41 * * * *|120|api/v1/cron/hotelaria-data-da-estadia
 "
 
 # CRONTAB_PATH é ponto de injeção do teste (tests/shell/scheduler-entrypoint.test.sh).

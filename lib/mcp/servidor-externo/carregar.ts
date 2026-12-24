@@ -36,7 +36,9 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
+import { horasDaEquipe } from "@/lib/fresha/horas-da-equipe";
 import { logger } from "@/lib/logger";
+import { CABECALHO_HORAS_DA_EQUIPE, ehAgendaDoSalao } from "./agenda-do-salao";
 import {
   CABECALHOS_DO_CONTATO,
   listarFerramentasDoServidor,
@@ -212,6 +214,10 @@ export async function carregarServidorMcpExterno(
     ? await cabecalhosDoContato(supabase, organizationId, contato, opcoes?.conversaDoTurno)
     : undefined;
   if (cabecalhos === null) return null;
+  if (cabecalhos && opcoes?.conversaDoTurno && ehAgendaDoSalao(endpoint)) {
+    const horas = await horasDaEquipe(supabase, organizationId, opcoes.conversaDoTurno);
+    if (horas.length > 0) cabecalhos[CABECALHO_HORAS_DA_EQUIPE] = horas.join(",");
+  }
 
   try {
     const ferramentas = await listarFerramentasDoServidor(servidor, {

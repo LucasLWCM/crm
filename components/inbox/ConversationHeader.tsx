@@ -46,6 +46,7 @@ import { OwnerBadge } from "@/components/kanban/OwnerBadge";
 import { FaixaDaCarteira } from "@/components/inbox/FaixaDaCarteira";
 import { comandoDaConversa, ROTULO_DO_MOTIVO } from "@/lib/inbox/comando-da-conversa";
 import { ReassignDialog } from "@/components/inbox/ReassignDialog";
+import { DialogoRecomecarTeste, ItemRecomecarTeste } from "@/components/inbox/RecomecarTeste";
 import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialogoDeConvite, ParticipantesDaConversa } from "@/components/inbox/ParticipantesDaConversa";
 import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/components/inbox/MoverParaFila";
@@ -207,6 +208,7 @@ export function ConversationHeader({
    */
   const [devolverAoFechar, setDevolverAoFechar] = useState(true);
   const [confirmArquivarOpen, setConfirmArquivarOpen] = useState(false);
+  const [recomecarOpen, setRecomecarOpen] = useState(false);
   const [confirmPessoalOpen, setConfirmPessoalOpen] = useState(false);
   // O diálogo do convite é do CABEÇALHO, não do item do menu (#3003): um
   // `dialog` modal dentro de um `menu` modal deixa a página inteira aria-hidden
@@ -1023,6 +1025,9 @@ export function ConversationHeader({
                 </DropdownMenuItem>
               </>
             )}
+            {activeOrg != null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager && (
+              <ItemRecomecarTeste conversationId={conversation.id} onAbrir={() => setRecomecarOpen(true)} />
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         {/* Depois do menu e não antes: no celular deitado a ficha é o último
@@ -1211,6 +1216,7 @@ export function ConversationHeader({
           no próximo "oi" do cliente. Por isso a descrição só aparece quando
           `!encerrada`: quando já está encerrada, arquivar não muda o
           atendimento, só o lugar onde a conversa mora. */}
+      {recomecarOpen && <DialogoRecomecarTeste conversationId={conversation.id} onFechar={() => setRecomecarOpen(false)} />}
       <AlertDialog open={confirmArquivarOpen} onOpenChange={setConfirmArquivarOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -275,6 +275,16 @@ export const NAV_CATALOG = [
     minRole: "admin",
   },
   {
+    href: "/app/settings/conversoes",
+    label: "Conversões",
+    description: "Avisar o Facebook de quem agendou e de quanto cada cliente gastou.",
+    icon: "ChartLineUp",
+    group: "organizacao",
+    section: "Sua empresa",
+    // O token daqui grava na conta de anúncios da empresa.
+    minRole: "admin",
+  },
+  {
     href: "/app/settings/tags",
     label: "Tags",
     description: "Etiquetas para organizar clientes e conversas.",

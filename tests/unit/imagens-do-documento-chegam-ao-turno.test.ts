@@ -14,9 +14,10 @@
  *   2. o teto é declarado e pequeno (`TETO_DE_MIDIAS_NO_TURNO`): cada imagem
  *      anexada é byte e token pagos, então "três fotos" não pode virar três
  *      partes sem limite;
- *   3. um texto — ou a resposta anterior do agente — encerra o lote. Sem isso a
- *      foto de três mensagens atrás voltaria a ser anexada (e re-cobrada) em
- *      todo turno de texto seguinte, que é a cerca que já existia.
+ *   3. a resposta anterior do agente encerra o lote. Sem isso a foto de três
+ *      mensagens atrás voltaria a ser anexada (e re-cobrada) em todo turno de
+ *      texto seguinte. O texto que a cliente escreve DEPOIS da foto, antes de o
+ *      agente responder, não encerra: "vocês fazem essa cor?" fala da foto.
  *
  * A acurácia de OCR/visão de um provedor real NÃO se prova aqui: o teste cobre
  * a seleção das imagens, não o que o modelo lê delas.
@@ -94,7 +95,19 @@ describe("imagens-do-documento-chegam-ao-turno", () => {
   });
 
   it("texto depois da foto nao re-anexa a foto no turno seguinte", () => {
-    expect(midiasDoTurnoNativo([frente, texto])).toEqual([]);
+    expect(midiasDoTurnoNativo([frente, respostaDoAgente, texto])).toEqual([]);
+    expect(midiasDoTurnoNativo([frente, texto, respostaDoAgente, texto])).toEqual([]);
+  });
+
+  it("foto e pergunta em mensagens separadas, ainda sem resposta, vao juntas", () => {
+    const caminhos = (m: Parameters<typeof midiasDoTurnoNativo>[0]) =>
+      midiasDoTurnoNativo(m).map((x) => x.media_storage_path);
+    expect(caminhos([frente, texto])).toEqual(["org/conv/frente.jpg"]);
+    expect(caminhos([frente, texto, texto])).toEqual(["org/conv/frente.jpg"]);
+    expect(caminhos([frente, texto, verso, texto])).toEqual([
+      "org/conv/frente.jpg",
+      "org/conv/verso.jpg",
+    ]);
   });
 
   it("audio no meio da sequencia nao ocupa vaga do teto", () => {

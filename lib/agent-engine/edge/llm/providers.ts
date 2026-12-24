@@ -315,12 +315,33 @@ function comEsforcoDeRaciocinio(inner: typeof fetch, esforco: EsforcoDeRaciocini
   };
 }
 
+/**
+ * Texto cortado por tamanho pode partir um emoji ao meio, e o provedor recusa o corpo inteiro (400).
+ * Vários módulos cortam texto; este é o ponto por onde todos passam.
+ */
+function semEmojiPartido(corpo: string): string {
+  if (!/\\ud[89a-f]/i.test(corpo)) return corpo;
+  try {
+    let mudou = false;
+    const json: unknown = JSON.parse(corpo, (_chave, valor: unknown) => {
+      if (typeof valor !== 'string') return valor;
+      const inteiro = valor.replace(/\p{Surrogate}/gu, '\uFFFD');
+      mudou ||= inteiro !== valor;
+      return inteiro;
+    });
+    return mudou ? JSON.stringify(json) : corpo;
+  } catch {
+    return corpo;
+  }
+}
+
 /** Mesmo transporte contido para chat e serviços do provedor, inclusive redirects. */
 export function fetchDoProvedor(endpoint: string, allowedHosts: readonly string[] = []): typeof fetch {
   const allow = buildAllowlist([endpoint, ...allowedHosts]);
   return (input, init) => {
     const url = typeof input === 'string' || input instanceof URL ? input : input.url;
-    return allowlistedFetch(url, init, { allowlist: allow });
+    const enviado = typeof init?.body === 'string' ? { ...init, body: semEmojiPartido(init.body) } : init;
+    return allowlistedFetch(url, enviado, { allowlist: allow });
   };
 }
 

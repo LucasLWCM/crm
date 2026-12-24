@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { loadAgentVersionConfig } from "./agent-config";
 import { runAgentPreview, type InboundTurnDeps } from "./inbound-turn";
-import { newPreviewResult, scenarioContext } from "./preview";
+import { newPreviewResult, scenarioContext, type TurnPreview } from "./preview";
 import type { LeadContextMessage } from "../edge/crm/get-lead-context";
 import { trimTranscriptToBudget } from "./compaction";
 import type { ContatoAutorizadoDoTeste } from "@/lib/ai/agents/contato-do-teste";
@@ -34,6 +34,7 @@ export async function testAgentVersion(
     /** Etiquetas simuladas (spec 27, fatia 3): entram no matcher de skills desta prévia. */
     sampleTags?: string[];
     channelId: string | null;
+    escritaFicticia?: TurnPreview["escritaFicticia"];
   },
 ) {
   const agent = await loadAgentVersionConfig(
@@ -95,6 +96,7 @@ export async function testAgentVersion(
     contactId: input.authorizedContact?.id ?? null,
     channelId: input.channelId,
     tags: input.sampleTags,
+    escritaFicticia: input.escritaFicticia,
     result,
   });
   return result;

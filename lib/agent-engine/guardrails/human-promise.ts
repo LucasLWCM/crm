@@ -79,6 +79,12 @@ function buildPatternsDaAcao(target: string): RegExp[] {
   return [
     // (1a) encaminhar/passar/acionar/... → alvo humano: "encaminhar pro setor", "acionar o responsavel".
     new RegExp(`\\b(?:encaminh|repass|transfer|acion|escal|direcion|pass|cham)\\w*${gap(20)}\\b${target}\\b`),
+    // (1a-ter) com o OBJETO no meio, que estoura a lacuna de (1a): "vou repassar seu caso para a nossa
+    // equipe". Só na 1ª pessoa do futuro e com o alvo colado em "para": lacuna maior sem isso casaria instrução ao cliente.
+    new RegExp(
+      `\\b(?:vou|vamos|irei)\\s+(?:ja\\s+)?(?:encaminhar|repassar|transferir|passar)\\b${gap(45)}` +
+        `\\b(?:pra|para|pro|ao)\\s+(?:[ao]\\s+)?(?:nossa\\s+|nosso\\s+)?${target}\\b`,
+    ),
     // (1a-bis) mesmo verbo de encaminhamento, mas o ALVO é retomado por PRONOME (eles/elas)
     // em vez do substantivo — achado na prova E2E da Wave 7 real: "já passo o pedido pra
     // eles resolverem" escapava (1a) porque "eles" não é TARGET). Exige um verbo de

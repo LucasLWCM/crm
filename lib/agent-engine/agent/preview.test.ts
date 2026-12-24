@@ -455,3 +455,31 @@ describe('notas da prévia: teto inline e índice', () => {
     }
   });
 });
+
+describe('Testar: prometer a equipe exige a passagem, como no turno real (#5525)', () => {
+  const PROMESSA = 'Vou repassar para a nossa equipe te responder, tá?';
+  const montar = () => {
+    const p = preview();
+    const tools = applyPreviewPolicy(
+      { send_message: definition(vi.fn()), request_human_handoff: definition(vi.fn()) },
+      p,
+      gate(),
+      () => [],
+    );
+    return { p, tools };
+  };
+
+  it('barra a promessa sem a passagem', async () => {
+    const { p, tools } = montar();
+    await execute(tools, 'send_message', { body: PROMESSA });
+    expect(p.result.candidates).toEqual([]);
+    expect(p.result.impediments[0]?.code).toBe('handoff_promise_without_handoff');
+  });
+
+  it('libera a promessa depois da passagem', async () => {
+    const { p, tools } = montar();
+    await execute(tools, 'request_human_handoff', { reason: 'pediu a equipe' });
+    await execute(tools, 'send_message', { body: PROMESSA });
+    expect(p.result.candidates[0]?.body).toBe(PROMESSA);
+  });
+});

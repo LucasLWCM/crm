@@ -50,6 +50,7 @@
     "local:down": "bash scripts/local-stack.sh down",
     "local:status": "bash scripts/local-stack.sh status",
     "local:logs": "bash scripts/local-stack.sh logs",
+    "dev:tudo": "node scripts/dev-tudo.mjs",
     "dev:crons": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/dev-crons.ts",
     "fresha:sync": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/fresha-sync.ts",
     "atemporal:seed-ia": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/seed-atemporal-ia.ts",

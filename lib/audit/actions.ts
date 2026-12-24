@@ -623,6 +623,8 @@ export const AUDIT_ACTIONS = [
   "auth.password_change_failed",
   "tenant.created_by_signup",
   "tenant.created_by_recovery",
+  // Exclusão definitiva de um contato de TESTE (canal em pré-go-live), pelo menu da conversa.
+  "conversation.test_restarted",
   "conversation.snoozed",
   "conversation.snooze_cancelled",
   "conversation.snooze_watcher_run",
@@ -641,6 +643,7 @@ export const AUDIT_ACTIONS = [
   // (o que aconteceu, com quem) e uma por rodada com efeito (o que o cron fez).
   "conversation.returned_to_routing_queue",
   "conversation.routing_return_run",
+  "lead.stage_synced_from_fresha",
   "conversation.note_added",
   "conversation.note_deleted",
   // Rascunho sugerido por integração (issue #1611): quem criou o texto que a

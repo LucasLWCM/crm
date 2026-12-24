@@ -15,7 +15,7 @@
 | **Branch de trabalho** | `feat/atemporal-enxuto` (ramificada de `origin/main` `009c3dcf7f`) |
 | **Stack** | Next.js 16.5 (App Router + Turbopack), React 19, TypeScript 6, Tailwind v4, pnpm 9.15.9 |
 | **Banco / Auth / Storage** | **Supabase Cloud** (`gavceptmkeedpwzxetot.supabase.co`, PostgreSQL 17.12, `baseline.sql` aplicado com 261 tabelas) |
-| **Agenda & Caixa reais** | Continuam no **Fresha** (já existe integração local em `../fresha_api/` e análise de regras em `../analise/padrao_agenda_shirley.md`) |
+| **Agenda & Caixa reais** | Continuam no **Fresha** (já existe integração local em `fresha_api/` e análise de regras em `../analise/padrao_agenda_shirley.md`) |
 | **WhatsApp local (pendente)** | WAHA + Redis via Docker Desktop (aguardando instalação do Docker Desktop no Windows) |
 
 ---
@@ -64,7 +64,7 @@
 | **Verticais de outros nichos** | `hotelaria/`, `settings/hotelaria/`, `honorarios/`, `ouvidoria/`, `comandas/`, `servicos/`, `faturamento/`, `settings/tenant/financeiro/` | Nichos externos (hotéis, advocacia, financeiro duplicado) |
 | **E-commerce & Integrações externas** | `integrations/` (Nuvemshop, Feegow, Amigo, Loja Integrada, Yampi), `products/`, `integracao-dados/` | Sem uso no salão |
 | **CRM B2B, Prospecção & Propostas** | `companies/`, `people/`, `imports/`, `prospecting/`, `proposals/`, `settings/tenant/proposals/`, `cadencias/`, `settings/cadencias/` | Venda B2B e e-mail outbound |
-| **Tráfego Pago (Ads)** | `ads/`, `settings/meta-ads/`, `settings/conversoes/` | Sem gestão de anúncios dentro do CRM |
+| **Tráfego Pago (Ads)** | `ads/`, `settings/meta-ads/` | Sem gestão de anúncios dentro do CRM. `settings/conversoes/` voltou em 22/12/2026: envia Lead (agendou) e Compra (compareceu) para a Meta |
 | **Telefonia & Cold Call** | `calls/`, `cold-call/`, `settings/voip-trunk/` | Sem SIP/Asterisk/ligações frias |
 | **Tarefas & Campanhas** | `tasks/`, `campaigns/` | Descartados na definição de escopo |
 | **Excesso de Relatórios** | `analise/`, `activities/`, `vendas/`, `operacao/`, `audit/`, `painel/`, `settings/metas/` | Substituídos pelo painel único `/app/metrics` |
@@ -152,6 +152,7 @@
 - [x] Gerar/sincronizar `WAHA_API_KEY`, `WAHA_API_KEY_SHA512`, `WAHA_HMAC_SECRET`, `SRH_TOKEN` e `UPSTASH_REDIS_REST_URL`/`TOKEN` apontando para os containers locais no `.env.local`.
 - [x] Subir containers (`atemporal-waha` healthy `200 []`, `atemporal-redis` healthy, `atemporal-srh` online), reiniciar `pnpm dev` e iniciar `pnpm worker`.
 - [ ] Conectar WhatsApp da Shirley por QR Code em `/app/connections` com **Modo de teste (`pre_go_live`)** ativado para o número de testes e validar atendimento/agendamento antes de liberar para geral.
+- [ ] Depois de conectar, abrir a janela de **resposta** do número para 24h (`resposta_start_hour` 0, `resposta_end_hour` 24). O padrão é 7h–22h e segura até as 7h quem escreve de madrugada. A janela de disparo continua 7h–22h.
 
 ---
 

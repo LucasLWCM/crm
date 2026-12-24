@@ -75,15 +75,26 @@ describe("buildNativeMediaParts — regressão da visão nativa", () => {
     expect(parts).toEqual([]);
   });
 
-  it("última inbound sem mídia → [] (não re-anexa mídia antiga do histórico)", async () => {
+  it("texto depois da resposta do agente → [] (não re-anexa mídia antiga do histórico)", async () => {
     const parts = await buildNativeMediaParts({
-      messages: [imageInbound, { direction: "inbound", body: "e aí?", sent_at: "2026-07-23T10:05:00Z" }],
+      messages: [imageInbound, { direction: "outbound", body: "Recebi", sent_at: "2026-07-23T10:04:00Z" }, { direction: "inbound", body: "e aí?", sent_at: "2026-07-23T10:05:00Z" }],
       provider: "openai",
       model: "gpt-4o",
       multimodalInput: true,
       admin: fakeAdmin(Buffer.from([1])),
     });
     expect(parts).toEqual([]);
+  });
+
+  it("foto e pergunta na mensagem seguinte, sem resposta ainda → a foto vai junto", async () => {
+    const parts = await buildNativeMediaParts({
+      messages: [imageInbound, { direction: "inbound", body: "vocês fazem assim?", sent_at: "2026-07-23T10:05:00Z" }],
+      provider: "openai",
+      model: "gpt-6.1-terra",
+      multimodalInput: true,
+      admin: fakeAdmin(Buffer.from([1])),
+    });
+    expect(parts).toHaveLength(1);
   });
 
   it("download do storage falha → [] sem lançar (turno nunca aborta pela mídia)", async () => {

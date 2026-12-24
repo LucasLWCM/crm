@@ -16,7 +16,14 @@ const PATHS = [
   "/api/v1/cron/followup-flow-worker",
 ] as const;
 
+/** De 5 em 5 minutos: consultam a Fresha ou varrem o funil inteiro. */
+const SLOW_PATHS = [
+  "/api/v1/cron/fresha-funil",
+  "/api/v1/cron/lead-time-triggers",
+  "/api/v1/cron/handoff-devolucao",
+] as const;
 const DAILY_PATHS = ["/api/v1/cron/fresha-sync"] as const;
+const FIVE_MIN_MS = 5 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 function requiredEnv(name: string): string {
@@ -33,6 +40,19 @@ function supabaseHost(): string {
   } catch {
     return "(URL inválida)";
   }
+}
+
+/** Em `dev:tudo` este relógio nasce junto com o CRM, que leva alguns segundos para responder. */
+async function esperarCrm(base: string): Promise<void> {
+  for (let i = 0; i < 90; i++) {
+    try {
+      await fetch(base, { redirect: "manual" });
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  throw new Error(`o CRM não respondeu em ${base}`);
 }
 
 async function tick(base: string, secret: string, paths: readonly string[] = PATHS): Promise<void> {
@@ -58,13 +78,22 @@ async function main(): Promise<void> {
   );
   console.info(`[dev-crons] intervalo ${INTERVAL_MS}ms (e sync diário Fresha a cada 24h) — Ctrl+C encerra`);
 
-  await tick(base, secret, PATHS);
-  await tick(base, secret, DAILY_PATHS);
+  await esperarCrm(base);
+  for (const paths of [PATHS, SLOW_PATHS, DAILY_PATHS]) {
+    await tick(base, secret, paths).catch((err: unknown) => {
+      console.error("[dev-crons] primeira rodada falhou", err instanceof Error ? err.message : err);
+    });
+  }
   setInterval(() => {
     void tick(base, secret, PATHS).catch((err: unknown) => {
       console.error("[dev-crons] tick falhou", err instanceof Error ? err.message : err);
     });
   }, INTERVAL_MS);
+  setInterval(() => {
+    void tick(base, secret, SLOW_PATHS).catch((err: unknown) => {
+      console.error("[dev-crons] tick de 5 min falhou", err instanceof Error ? err.message : err);
+    });
+  }, FIVE_MIN_MS);
   setInterval(() => {
     void tick(base, secret, DAILY_PATHS).catch((err: unknown) => {
       console.error("[dev-crons] daily tick falhou", err instanceof Error ? err.message : err);

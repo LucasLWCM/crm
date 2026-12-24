@@ -10886,6 +10886,24 @@ export const DICIONARIO: Traducoes = {
   "Pausando...": { es: "Pausando..." },
   "Fechar esta conversa?": { es: "¿Cerrar esta conversación?" },
   "Arquivar esta conversa?": { es: "¿Archivar esta conversación?" },
+  "Recomeçar teste": { es: "Reiniciar prueba" },
+  "Recomeçar este teste do zero?": { es: "¿Reiniciar esta prueba desde cero?" },
+  "Apagar e recomeçar": { es: "Borrar y reiniciar" },
+  "Apaga de vez o contato, a conversa, o cartão no funil e o que a IA lembra. Horários marcados na Fresha não são cancelados.": {
+    es: "Borra definitivamente el contacto, la conversación, la tarjeta del embudo y lo que la IA recuerda. Las citas en Fresha no se cancelan.",
+  },
+  "Pronto. A próxima mensagem deste número chega como cliente nova.": {
+    es: "Listo. El próximo mensaje de este número llega como cliente nueva.",
+  },
+  "Só dá para recomeçar a conversa de um número de teste.": {
+    es: "Solo se puede reiniciar la conversación de un número de prueba.",
+  },
+  "A IA está respondendo agora. Espere terminar e tente de novo.": {
+    es: "La IA está respondiendo ahora. Espera a que termine e inténtalo de nuevo.",
+  },
+  "Não foi possível apagar: há um registro ligado a este contato, como um compromisso na agenda do CRM.": {
+    es: "No se pudo borrar: hay un registro vinculado a este contacto, como una cita en la agenda del CRM.",
+  },
   "O atendimento é encerrado. Se o cliente escrever de novo, você pode reabrir.": {
     es: "La atención se cierra. Si el cliente vuelve a escribir, puedes reabrirla.",
   },

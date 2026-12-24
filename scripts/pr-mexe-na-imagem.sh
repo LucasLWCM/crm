@@ -36,7 +36,7 @@ while IFS= read -r caminho || [ -n "$caminho" ]; do
     # barra casa só na RAIZ do contexto, e `*` de `case` atravessa `/`: por
     # isso todo padrão aqui começa pelo nome do diretório da raiz.
     evidence | .superpowers | backups) ;;
-    node_modules/* | .next/* | .git/* | test-results/* | tests/* | .lina/* \
+    node_modules/* | fresha_api/* | .next/* | .git/* | test-results/* | tests/* | .lina/* \
       | docs/* | tasks/* | scratchpad/* | .vercel/* | .claude/* | .agents/* \
       | .agent/* | .codex/* | .cursor/* | .opencode/* | .specs/* | .changes/* \
       | evidence/* | .superpowers/* | backups/*) ;;

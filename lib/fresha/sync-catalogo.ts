@@ -189,7 +189,7 @@ export function gerarMarkdownCatalogoFresha(
   return linhas.join("\n");
 }
 
-async function fetchFreshaJson<T>(url: string, apiKey: string): Promise<{ ok: true; data: T } | { ok: false; status: number; erro: string }> {
+export async function fetchFreshaJson<T>(url: string, apiKey: string): Promise<{ ok: true; data: T } | { ok: false; status: number; erro: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {

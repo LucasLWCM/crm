@@ -30,6 +30,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
+import { ehAgendaDoSalao, fetchDaAgenda } from "./agenda-do-salao";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import type { LookupAddress } from "node:dns";
 
@@ -227,7 +228,10 @@ async function comOCliente<T>(
     // O guard anti-SSRF entra POR AQUI (item 4): o SDK aceita `fetch` próprio e
     // é por ele que toda requisição deste transporte passa. Sem opção nenhuma o
     // default é `fetchDeSaida` — protegido, e não o fetch global.
-    fetch: observandoRecusas(fetch ?? fetchDeSaida(servidor.endpoint), aoRecusar),
+    fetch: observandoRecusas(
+      fetch ?? (ehAgendaDoSalao(servidor.endpoint) ? fetchDaAgenda : fetchDeSaida(servidor.endpoint)),
+      aoRecusar,
+    ),
   });
   const cliente = new Client({ name: NOME_DO_CLIENTE_MCP, version: "0.1.0" });
   try {

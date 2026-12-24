@@ -50,6 +50,7 @@ import { canalDesativado } from "@/lib/channels/desativado";
 import { botoesDaDefinicao } from "@/lib/channels/botoes-da-definicao";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
 import { publicarSaida } from "@/lib/channels/webchat/saidas-ao-vivo";
+import { horaDeSaida } from "@/lib/messaging/hora-de-saida";
 import { conversaSemMensagemAnterior } from "@/lib/messaging/abre-conversa";
 import { CHAVE_DOS_BOTOES_DO_MODELO } from "@/lib/messaging/botoes-do-modelo";
 import { CHAVE_DO_NOME_DA_INTEGRACAO } from "@/lib/messaging/nome-da-integracao";
@@ -764,7 +765,7 @@ export async function sendMessageHandler(
   // envio com 42703. Sem a coluna, nada está arquivado — e a consulta sem ela é a
   // consulta certa (ver lib/channels/archived).
   const convSelect = (comArchived: boolean) =>
-    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, provider_conversation_id, last_inbound_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
+    `id, organization_id, status, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, assigned_to_user_id, assignee_kind, metadata, provider_conversation_id, last_inbound_at, last_message_at, contacts:contact_id(phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
   //
   // O filtro por `organization_id` NÃO é redundância com a RLS — é a única
   // proteção que existe na metade dos chamadores. Este handler é a porta de
@@ -826,6 +827,7 @@ export async function sendMessageHandler(
      * que é o mesmo valor que `fn_reply_record_receipt` usa no caminho do banco.
      */
     last_inbound_at: string | null;
+    last_message_at?: string | null;
     contacts: {
       phone_number: string | null;
       wa_identity: string | null;
@@ -1326,7 +1328,7 @@ export async function sendMessageHandler(
     }
   }
 
-  const now = new Date().toISOString();
+  const now = horaDeSaida(c.last_message_at);
   // ─── A CITAÇÃO, e a checagem que ela obriga ────────────────────────────────
   //
   // O id da citada vem do CLIENTE. Sem confirmar que ela é da MESMA conversa,

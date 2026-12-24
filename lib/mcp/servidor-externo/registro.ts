@@ -29,6 +29,7 @@
  * `null`, e `null` significa "não há servidor registrado": o turno segue
  * exatamente como antes, sem abrir rede nenhuma.
  */
+import { ehAgendaDoSalao } from "./agenda-do-salao";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 
 export const BOLSO_MCP_EXTERNO = "mcp_externo";
@@ -105,6 +106,7 @@ export function lerEndpointMcpExterno(settings: unknown): string | null {
  */
 export function conferirEndpointSeguro(endpoint: string): void {
   if (!ehEndpointValido(endpoint)) throw new Error("unsafe_url:invalid");
+  if (ehAgendaDoSalao(endpoint)) return;
   assertSafeOutboundUrl(endpoint);
 }
 

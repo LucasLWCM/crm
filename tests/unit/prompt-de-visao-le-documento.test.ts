@@ -47,6 +47,14 @@ describe("prompt-de-visao-le-documento", () => {
     expect(PROMPT_DA_VISAO).toMatch(/n[ãa]o for um documento/i);
   });
 
+  it("foto de cabelo distingue mechas de coloracao completa, corte e curvatura", () => {
+    expect(PROMPT_DA_VISAO).toMatch(/cabelo/i);
+    expect(PROMPT_DA_VISAO).toMatch(/mechas/i);
+    expect(PROMPT_DA_VISAO).toMatch(/cor uniforme/i);
+    expect(PROMPT_DA_VISAO).toMatch(/corte/i);
+    expect(PROMPT_DA_VISAO).toMatch(/curvatura/i);
+  });
+
   it("cerca de fonte: o worker usa o prompt do modulo, sem literal solto", () => {
     expect(WORKER).toContain("@/lib/messaging/media/prompt-de-visao");
     expect(WORKER).toContain("PROMPT_DA_VISAO");

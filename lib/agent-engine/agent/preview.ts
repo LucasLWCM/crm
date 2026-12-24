@@ -56,6 +56,11 @@ export interface TurnPreview {
    */
   tags?: string[];
   gateContext?: GateContext;
+  /**
+   * Só para prova automática: responde no lugar da ferramenta externa de escrita, para a conversa
+   * poder seguir. O `execute` real continua sem rodar. `null` = recusa de sempre.
+   */
+  escritaFicticia?: (nome: string, args: unknown) => { texto: string } | null;
   result: PreviewResult;
 }
 /**
@@ -622,6 +627,12 @@ export function applyPreviewPolicy(
                   // chamador o preenche hoje (conferido: só o `agenda` e o
                   // `lastroComercial` viajam por lá).
                   ...(casoHumanoSimuladoNesteTurno ? { openedCaseThisTurn: true } : {}),
+                  // O freio do #5525, só no Testar: lá a passagem é proposta, então a
+                  // proposta já feita conta. O rascunho assistido segue sem ele, porque
+                  // chama a passagem DEPOIS de guardar o texto (#4663).
+                  ...(modoSandbox
+                    ? { handoffFeitoNesteTurno: p.result.proposals.some((x) => x.tool === 'request_human_handoff') }
+                    : {}),
                   body,
                   semanticPromise,
                   factualClaim,
@@ -704,6 +715,8 @@ export function applyPreviewPolicy(
                   'Proposta registrada. A operação não foi executada e exige autorização separada.',
               };
             }
+            const ficticia = p.escritaFicticia?.(name, args) ?? null;
+            if (ficticia !== null) return ficticia;
             p.result.impediments.push({ code: 'unknown_preview_tool', message: name });
             return {
               ok: false,

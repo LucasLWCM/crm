@@ -23,6 +23,7 @@ import { perguntaDoTeste, respostaDoTeste } from "@/lib/ai/agents/texto-do-teste
 import { avaliarRespostaDeTeste } from "@/lib/ai/agents/avaliar-resposta-de-teste";
 import { ehFalhaDoBanco } from "@/lib/ai/agents/falha-do-banco";
 import type { testRunSchema } from "@/lib/ai/agents/validation";
+import type { TurnPreview } from "@/lib/agent-engine/agent/preview";
 import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
@@ -139,6 +140,10 @@ export async function testarVersaoDoAgente(
     versionId: string;
     pedido: PedidoDeTeste;
     ator: { userId: string | null; apiTokenId: string | null; requestId: string };
+    /** Relógio do turno, para testar o que muda com a hora (madrugada, domingo). Ausente = agora. */
+    clock?: () => Date;
+    /** Resposta fictícia no lugar das ferramentas externas de escrita (ver `TurnPreview`). Só prova automática. */
+    escritaFicticia?: TurnPreview["escritaFicticia"];
   },
 ): Promise<ResultadoDoTeste> {
   const organizationId = args.orgId;
@@ -206,7 +211,7 @@ export async function testarVersaoDoAgente(
   let resultPayload: Record<string, unknown>;
 
   try {
-    const result = await testAgentVersion(getRequestPool(), requestTurnDeps(), {
+    const result = await testAgentVersion(getRequestPool(), args.clock ? { ...requestTurnDeps(), clock: args.clock } : requestTurnDeps(), {
       organizationId: organizationId,
       agentId: id,
       versionId: vid,
@@ -217,6 +222,7 @@ export async function testarVersaoDoAgente(
       authorizedContact: contatoDoTeste ?? undefined,
       sampleTags: pedido.sample_tags,
       channelId: version.channel_session_id,
+      escritaFicticia: args.escritaFicticia,
     });
     const finalText = result.candidates.map((c) => c.body).join("\n\n");
     // #2490 — mídia pendente é teste REPROVADO, mesmo com candidato na mão: o

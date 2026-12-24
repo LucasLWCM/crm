@@ -51,8 +51,13 @@ describe("buildNativeMediaParts", () => {
     // os bytes baixados contêm o path (mock) — confirma que baixou a mídia MAIS RECENTE.
     expect(new TextDecoder().decode((parts[0] as { data: Uint8Array }).data)).toContain("m.jpg");
   });
-  it("imagem seguida de texto (turno atual é texto) → [] (não re-cobra visão)", async () => {
+  it("imagem seguida de texto do cliente → a imagem viaja (a pergunta é sobre a foto)", async () => {
     const parts = await buildNativeMediaParts({ messages: [imgMsg, textMsg], provider: "anthropic", model: "claude", multimodalInput: true, admin: signer() as never });
+    expect(parts).toHaveLength(1);
+  });
+  it("imagem já respondida pelo agente → [] (não re-cobra visão)", async () => {
+    const resposta = { ...textMsg, direction: "outbound" as const };
+    const parts = await buildNativeMediaParts({ messages: [imgMsg, resposta, textMsg], provider: "anthropic", model: "claude", multimodalInput: true, admin: signer() as never });
     expect(parts).toEqual([]);
   });
   it("falha de download → [] sem lançar (derivado cobre)", async () => {

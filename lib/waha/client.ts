@@ -1291,6 +1291,8 @@ export class WahaClient {
         session,
         chatId,
         text,
+        // A prévia sai quebrada em alguns aparelhos; o link sozinho sempre abre.
+        ...(/https?:\/\//i.test(text) ? { linkPreview: false } : {}),
         ...(replyTo ? { reply_to: replyTo } : {}),
         ...(mentions?.length ? { mentions: [...mentions] } : {}),
       }),

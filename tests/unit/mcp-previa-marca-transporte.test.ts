@@ -64,6 +64,18 @@ async function executar(tools: ReturnType<typeof applyPreviewPolicy>, nome = NOM
 }
 
 describe("prévia MCP — montador/policy/transporte (sem inbound/PG)", () => {
+  it.each([
+    ["resposta fictícia", () => ({ texto: "gravado de mentira" }), { texto: "gravado de mentira" }, 0],
+    ["null mantém a recusa", () => null, expect.objectContaining({ ok: false }), 1],
+  ])("escrita remota com %s nunca chega ao servidor", async (_caso, escritaFicticia, esperado, impedimentos) => {
+    const s = await fornecedor(NOME, { leitura: false });
+    const p = { ...previa("sandbox"), escritaFicticia };
+    const permitidas = applyPreviewPolicy(await montar(s, { leitura: false }), p, gate(), () => []);
+    expect(await executar(permitidas)).toEqual(esperado);
+    expect(p.result.impediments).toHaveLength(impedimentos);
+    expect(s.chamadas.filter((c) => c.metodo === "tools/call")).toHaveLength(0);
+  });
+
   it.each(["sandbox", "assisted"] as const)("%s conserva objeto marcado e executa o SDK no socket", async (kind) => {
     const s = await fornecedor();
     const tools = await montar(s, kind === "assisted" ? { contato: CONTATO, identidade: CONTATO } : {});

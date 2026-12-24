@@ -27,6 +27,11 @@ export function formatarParaWhatsApp(texto: string): string {
   // `__x__` é negrito no Markdown (CommonMark), por isso também vira `*x*`.
   t = t.replace(NEGRITO_DO_MARKDOWN, '*$2*');
 
+  // O WhatsApp não tem link com texto: `[localização](https://…)` apareceria assim mesmo. O endereço vai sozinho na linha.
+  t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)(?:[.,;]?[ \t]+(?=\S)|[.,;](?=\s|$))?/g, (_, rotulo: string, url: string) =>
+    rotulo === url ? url : `${rotulo.replace(/:\s*$/, '')}:\n${url}\n`,
+  );
+
   // 3. Espaços no fim da linha e mais de uma linha em branco seguida.
   t = t.replace(/[ \t]+\n/g, '\n');
   t = t.replace(/\n{3,}/g, '\n\n');

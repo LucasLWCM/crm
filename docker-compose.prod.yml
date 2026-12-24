@@ -88,6 +88,7 @@ services:
       # fila de todas as organizações dentro da requisição
       # (lib/dev/kick-local-pipeline.ts).
       EVENT_LOG_WORKER_DRAINS: ${EVENT_LOG_WORKER_DRAINS:-true}
+      FRESHA_API_BASE_URL: http://fresha-api:8000
     depends_on:
       srh:
         condition: service_started
@@ -240,6 +241,7 @@ services:
     environment:
       # dentro da rede do compose, o WAHA é o serviço 'waha' na porta interna 3000
       WAHA_API_BASE_URL: http://waha:3000
+      FRESHA_API_BASE_URL: http://fresha-api:8000
       SUPABASE_DB_ADMIN_URL: ""
     networks:
       - internal
@@ -417,6 +419,30 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    logging: *default-logging
+    networks: [internal]
+
+  # Agenda da Fresha (fresha_api/). Só a rede interna a alcança; o CRM e a IA falam com ela.
+  # Os cookies e a chave vêm do .env do servidor, fora do Git e da imagem.
+  fresha-api:
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${FRESHA_API_MEM_LIMIT:-256m}
+    cpus: ${FRESHA_API_CPUS:-0}
+    image: ${FRESHA_API_IMAGE:-atemporal-fresha-api:local}
+    pull_policy: ${FRESHA_API_PULL_POLICY:-build}
+    build: ./fresha_api
+    restart: unless-stopped
+    volumes:
+      - fresha-dados:/dados
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      API_KEY: ${FRESHA_API_KEY:-}
+      FRESHA_PARTNERS_SESSION: ${FRESHA_PARTNERS_SESSION:-}
+      FRESHA_FHSID: ${FRESHA_FHSID:-}
     logging: *default-logging
     networks: [internal]
 
@@ -733,6 +759,7 @@ volumes:
   asterisk-logs:
   caddy-data:
   caddy-config:
+  fresha-dados:
 
 networks:
   internal:

@@ -65,12 +65,13 @@ export const TETO_DE_MIDIAS_NO_TURNO = 2;
 /**
  * As mídias que vão nativas no turno, da mais antiga para a mais recente.
  *
- * A varredura começa no FIM do histórico e para na primeira mensagem recebida
- * SEM arquivo (um texto) ou na resposta anterior do agente — áudio e vídeo no
- * meio da sequência são pulados, porque não viram parte nativa. Sem essa
- * parada, a foto de três mensagens atrás voltaria a ser anexada (e re-cobrada
- * da visão) em todo turno de texto seguinte, que é exatamente a cerca que a
- * versão anterior mantinha.
+ * A varredura começa no FIM do histórico e para na resposta anterior do agente.
+ * Sem essa parada, a foto de três mensagens atrás voltaria a ser anexada (e
+ * re-cobrada da visão) em todo turno de texto seguinte.
+ *
+ * Texto, áudio e vídeo recebidos depois da foto são pulados, não encerram:
+ * mandar a foto e perguntar "vocês fazem essa cor?" na mensagem seguinte é o
+ * jeito comum de escrever no WhatsApp, e a pergunta é sobre a foto.
  *
  * Quando há mais mídias que o teto, ficam as MAIS RECENTES: o cliente completa
  * o documento mandando o verso depois da frente, e é o envio mais novo que ele
@@ -89,10 +90,9 @@ export function midiasDoTurnoNativo<T extends MensagemComMidia>(
   for (let i = mensagens.length - 1; i >= 0 && lote.length < teto; i--) {
     const m = mensagens[i]!;
     if (m.direction !== "inbound") break;
-    if (!m.media_storage_path) break;
-    // Áudio/vídeo/figurinha no meio da sequência não ocupa vaga nem encerra o lote: só
-    // texto (sem arquivo) e resposta do agente encerram.
-    if (!viajaNativo(m)) continue;
+    // Texto, áudio, vídeo e figurinha não ocupam vaga nem encerram o lote: só a
+    // resposta do agente encerra.
+    if (!m.media_storage_path || !viajaNativo(m)) continue;
     lote.unshift(m);
   }
   return lote;
