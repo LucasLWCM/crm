@@ -3,9 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { encaminharAgendamento, idDaOcorrencia } from "@/lib/agendamento-mensagem/envio";
 import { idsDoContatoEGemeos } from "@/lib/channels/contato-por-telefone";
+import { env } from "@/lib/env";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 
 import { curtidaPositiva, type LinhaDaAgenda, type Pendencia, type Portas } from "./confirmacao-de-horario";
+import { canaisDeAtendimento, type NumeroDeAtendimento } from "./numero-do-salao";
 import { fetchFreshaJson } from "./sync-catalogo";
 
 /** O mundo real da rotina de confirmação: banco, agenda da Fresha e WhatsApp. */
@@ -33,32 +35,14 @@ function lido<T>(r: { data: T; error: { message: string } | null }): T {
   return r.data;
 }
 
-export function portasReais(admin: SupabaseClient, organizationId: string): Portas {
+export function portasReais(admin: SupabaseClient, organizationId: string, numero: NumeroDeAtendimento): Portas {
   const tabela = () => admin.from("confirmacoes_de_horario");
   /** O número em que a Ravena atende: a resposta precisa cair na mesma conversa. */
-  const canal = async () => {
-    const versoes = lido(
-      await admin
-        .from("ai_agent_versions")
-        .select("channel_session_id")
-        .eq("organization_id", organizationId)
-        .eq("status", "published")
-        .not("channel_session_id", "is", null)
-        .limit(1),
-    );
-    const id = versoes?.[0]?.channel_session_id as string | undefined;
-    if (!id) return null;
-    return lido(
-      await admin
-        .from("channel_sessions")
-        .select("id, status, last_status_change_at")
-        .eq("organization_id", organizationId)
-        .eq("id", id)
-        .maybeSingle(),
-    );
-  };
+  const canal = async () => (await canaisDeAtendimento(admin, organizationId)).find((c) => c.numero === numero) ?? null;
 
   return {
+    numero,
+    diaNaVespera: env.LEMBRETE_NA_VESPERA || null,
     agora: () => new Date(),
     esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
     canalPronto: async () => (await canal())?.status === "WORKING",
@@ -70,14 +54,14 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
       return r.data.status;
     },
     diaPlanejado: async (dia) =>
-      (lido(await tabela().select("id").eq("organization_id", organizationId).eq("dia", dia).limit(1)) ?? []).length > 0,
+      (lido(await tabela().select("id").eq("organization_id", organizationId).eq("numero", numero).eq("dia", dia).limit(1)) ?? []).length > 0,
     abertas: async () =>
-      (lido(await tabela().select(COLUNAS).eq("organization_id", organizationId).in("status", ABERTAS).limit(500)) ??
+      (lido(await tabela().select(COLUNAS).eq("organization_id", organizationId).eq("numero", numero).in("status", ABERTAS).limit(500)) ??
         []) as unknown as Pendencia[],
     criar: async (novas) => {
       lido(
         await tabela().upsert(
-          novas.map((n) => ({ ...n, organization_id: organizationId })),
+          novas.map((n) => ({ ...n, numero, organization_id: organizationId })),
           { onConflict: "organization_id,dia,cliente", ignoreDuplicates: true },
         ),
       );
@@ -88,6 +72,7 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
           await tabela()
             .select("id, ultimo_envio_em")
             .eq("organization_id", organizationId)
+            .eq("numero", numero)
             .not("ultimo_envio_em", "is", null)
             .order("ultimo_envio_em", { ascending: false })
             .limit(1),
@@ -112,7 +97,8 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
       const contatos = linha.contact_id ? await idsDoContatoEGemeos(admin, organizationId, linha.contact_id) : [];
       const mensagens = () =>
         admin.from("messages").select("created_at").eq("organization_id", organizationId).gte("created_at", desde);
-      const [dela, daEquipe, ocultas, aviso, sessao] = await Promise.all([
+      const sessao = await canal();
+      const [dela, daEquipe, ocultas, aviso] = await Promise.all([
         mensagens().in("contact_id", contatos).eq("direction", "inbound").order("created_at", { ascending: false }).limit(1),
         mensagens()
           .in("contact_id", contatos)
@@ -126,18 +112,19 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
           .eq("direction", "inbound")
           .gte("created_at", desde)
           .is("contacts.phone_number", null)
+          // Só neste número: é nele que ela responderia, e o outro tem as mensagens dele.
+          .eq("channel_session_id", sessao?.id ?? "00000000-0000-0000-0000-000000000000")
           .limit(1),
         admin
           .from("messages")
           .select("ack, delivered_at")
           .eq("organization_id", organizationId)
-          .eq("id", idDaOcorrencia(linha.id, "aviso"))
+          .eq("id", idDaOcorrencia(linha.id, linha.aviso_em && linha.aviso_em === linha.lembrete_em ? "lembrete" : "aviso"))
           .maybeSingle(),
-        canal(),
       ]);
       const ultima = lido(dela)?.[0]?.created_at as string | undefined;
       const recibo = lido(aviso) as { ack: number | null; delivered_at: string | null } | null;
-      const mudouOCanal = sessao?.last_status_change_at as string | null | undefined;
+      const mudouOCanal = sessao?.last_status_change_at;
       return {
         respondeuEm: ultima ? new Date(ultima) : null,
         equipeFalou: (lido(daEquipe) ?? []).length > 0,
@@ -155,7 +142,7 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
         if (!sessao) return { ok: false, motivo: "whatsapp_desconectado" };
         const conhecido = linha.contact_id ?? agenda.contact_id;
         const conversa = await openSharedContactConversation(admin, organizationId, {
-          channel_session_id: sessao.id as string,
+          channel_session_id: sessao.id,
           ...(conhecido ? { contact_id: conhecido } : { phone_number: agenda.telefone ?? "" }),
           ...(agenda.agendamentos[0]?.nome ? { name: agenda.agendamentos[0].nome } : {}),
         });
@@ -169,7 +156,7 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
           id: idDaOcorrencia(linha.id, tipo),
           organization_id: organizationId,
           contact_id: conversa.contact_id,
-          channel_session_id: sessao.id as string,
+          channel_session_id: sessao.id,
           created_by_user_id: null,
           body: texto,
         });

@@ -11,8 +11,12 @@ services:
       TEMPO_REAL_MODO: "consulta"
       # Lembrete e cancelamento por silêncio. Para parar tudo na hora: troque por "" e suba o app de novo.
       LEMBRETE_DE_HORARIO: "ligado"
+      LEMBRETE_NA_VESPERA: ${LEMBRETE_NA_VESPERA:-}
     # Só pela própria máquina: serve ao túnel SSH, nunca à internet.
     ports: ["127.0.0.1:3000:3000"]
+  fresha-api:
+    environment:
+      LEMBRETES_DO_SALAO: ${LEMBRETES_DO_SALAO:-}
   worker:
     environment:
       DB_POOL_MAX: "5"

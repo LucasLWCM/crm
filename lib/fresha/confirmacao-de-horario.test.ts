@@ -29,6 +29,7 @@ let canal: boolean;
 let jaMudou: Record<string, string>;
 let curtiram: string[];
 let freshaRecusa: boolean;
+let naVespera: string | null;
 
 const ag = (id: string, hora = "10:00", status = "UNCONFIRMED", nome = "Ana", cliente_id = id): AgendamentoDaLinha => ({
   agendamento_id: id, cliente_id, nome, hora, status,
@@ -37,8 +38,10 @@ const cliente = (n: number, ...ags: AgendamentoDaLinha[]): LinhaDaAgenda => ({
   cliente: `55679000000${n}`, telefone: `+55679000000${n}`, agendamentos: ags.length ? ags : [ag(`a${n}`)],
 });
 
-function portas(): Portas {
+function portas(numero: Portas["numero"] = "shirley"): Portas {
   return {
+    numero,
+    diaNaVespera: naVespera,
     agora: () => new Date(relogio),
     esperar: async (ms) => void (relogio = new Date(relogio.getTime() + ms)),
     canalPronto: async () => canal,
@@ -102,6 +105,7 @@ beforeEach(() => {
   jaMudou = {};
   curtiram = [];
   freshaRecusa = false;
+  naVespera = null;
 });
 
 describe("lembrete, dois dias antes", () => {
@@ -373,5 +377,81 @@ describe("falhas", () => {
     relogio = local("2026-12-27T17:10");
     await Promise.all([rodarConfirmacoes(portas()), rodarConfirmacoes(portas())]);
     expect(envios).toHaveLength(1);
+  });
+});
+
+describe("exceção: lembrete só na véspera, cancelamento às 8h do dia", () => {
+  beforeEach(() => (naVespera = DIA));
+
+  it("sai um lembrete só, a qualquer hora da véspera, com o prazo das 8h", async () => {
+    await de("2026-12-28T11:00", "2026-12-28T21:00");
+    expect(envios).toHaveLength(1);
+    expect(envios[0]!.texto).toMatch(/horário de amanhã com a Shirley: \*terça-feira, dia 29\/12, às 10h\*/);
+    expect(envios[0]!.texto).toMatch(/até amanhã, às 8h, o seu horário será cancelado e a vaga passará para a lista de espera/);
+    expect(cancelados).toHaveLength(0);
+  });
+
+  it("quem ficou em silêncio só é cancelada a partir das 8h do dia, e a mensagem fala em hoje", async () => {
+    await de("2026-12-28T11:00", "2026-12-29T07:59");
+    expect(cancelados).toHaveLength(0);
+    await de("2026-12-29T08:00", "2026-12-29T09:30");
+    expect(cancelados).toEqual(["a1"]);
+    expect(de_tipo("cancelamento")[0]!.texto).toMatch(/horário de hoje/);
+  });
+
+  it("quem confirmou não recebe mais nada", async () => {
+    await de("2026-12-28T11:00", "2026-12-28T12:00");
+    confirmar(0);
+    await de("2026-12-28T12:01", "2026-12-29T10:00");
+    expect(envios).toHaveLength(1);
+    expect(cancelados).toHaveLength(0);
+    expect(linhas[0]!.status).toBe("confirmada");
+  });
+
+  it("respondeu sem confirmar: vai para a equipe, sem cancelar", async () => {
+    await de("2026-12-28T11:00", "2026-12-28T12:00");
+    sinais[agenda[0]!.cliente] = { respondeuEm: local("2026-12-28T12:30") };
+    await de("2026-12-29T07:50", "2026-12-29T09:30");
+    expect(cancelados).toHaveLength(0);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("servidor parado até as 9h: ninguém é cancelada na hora de vir", async () => {
+    await de("2026-12-28T11:00", "2026-12-28T12:00");
+    await de("2026-12-29T09:00", "2026-12-29T10:00");
+    expect(cancelados).toHaveLength(0);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("quinze clientes: de 1 a 4 min entre uma e outra, e todos os cancelamentos antes das 9h", async () => {
+    agenda = Array.from({ length: 15 }, (_, i) => ({ ...cliente(1), cliente: `c${i}`, agendamentos: [ag(`a${i}`)] }));
+    await de("2026-12-28T11:00", "2026-12-28T13:00");
+    expect(envios).toHaveLength(15);
+    const vaos = envios.slice(1).map((e, i) => (e.em.getTime() - envios[i]!.em.getTime()) / 1000);
+    expect(Math.min(...vaos)).toBeGreaterThanOrEqual(60);
+    expect(Math.max(...vaos)).toBeLessThanOrEqual(240);
+    await de("2026-12-29T08:00", "2026-12-29T09:30");
+    expect(cancelados).toHaveLength(15);
+  });
+});
+
+describe("dois WhatsApps", () => {
+  const doSalao = (n: number, ...ags: AgendamentoDaLinha[]): LinhaDaAgenda => ({ ...cliente(n, ...ags), numero: "salao" });
+  const com = (a: AgendamentoDaLinha, profissional: string) => ({ ...a, profissional });
+
+  it("cada número lembra só as suas", async () => {
+    agenda = [cliente(1), doSalao(2, com(ag("a2"), "Maju"))];
+    relogio = local("2026-12-27T17:10");
+    await rodarConfirmacoes(portas("salao"));
+    expect(envios.map((e) => e.cliente)).toEqual([agenda[1]!.cliente]);
+    expect(envios[0]!.texto).toMatch(/seu horário no Atemporal Salon/);
+    expect(envios[0]!.texto).not.toMatch(/Shirley|Maju/);
+  });
+
+  it("Shirley e Maju no mesmo dia: uma mensagem só, com os dois horários", async () => {
+    agenda = [{ ...cliente(1, com(ag("a1", "10:00", "UNCONFIRMED", "Ana", "c"), "Shirley"), com(ag("a2", "14:00", "UNCONFIRMED", "Ana", "c"), "Maju")), numero: "shirley" }];
+    await de("2026-12-27T17:00", "2026-12-27T18:30");
+    expect(envios).toHaveLength(1);
+    expect(envios[0]!.texto).toMatch(/no Atemporal Salon: .*às 10h e 14h/);
   });
 });

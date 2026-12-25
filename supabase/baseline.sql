@@ -107339,3 +107339,11 @@ create policy confirmacoes_de_horario_select on public.confirmacoes_de_horario
 revoke all on public.confirmacoes_de_horario from public, anon, authenticated;
 grant select on public.confirmacoes_de_horario to authenticated;
 grant select, insert, update, delete on public.confirmacoes_de_horario to service_role;
+
+-- 9789: por qual WhatsApp a cliente é lembrada (o da Shirley ou o do salão).
+alter table public.confirmacoes_de_horario
+  add column if not exists numero text not null default 'shirley';
+alter table public.confirmacoes_de_horario
+  drop constraint if exists confirmacoes_de_horario_numero_check;
+alter table public.confirmacoes_de_horario
+  add constraint confirmacoes_de_horario_numero_check check (numero in ('shirley', 'salao'));

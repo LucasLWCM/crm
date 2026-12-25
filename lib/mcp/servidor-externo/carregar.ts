@@ -37,8 +37,9 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { horasDaEquipe } from "@/lib/fresha/horas-da-equipe";
+import { numeroDaConversa } from "@/lib/fresha/numero-do-salao";
 import { logger } from "@/lib/logger";
-import { CABECALHO_HORAS_DA_EQUIPE, ehAgendaDoSalao } from "./agenda-do-salao";
+import { CABECALHO_AGENDA, CABECALHO_HORAS_DA_EQUIPE, ehAgendaDoSalao } from "./agenda-do-salao";
 import {
   CABECALHOS_DO_CONTATO,
   listarFerramentasDoServidor,
@@ -217,6 +218,18 @@ export async function carregarServidorMcpExterno(
   if (cabecalhos && opcoes?.conversaDoTurno && ehAgendaDoSalao(endpoint)) {
     const horas = await horasDaEquipe(supabase, organizationId, opcoes.conversaDoTurno);
     if (horas.length > 0) cabecalhos[CABECALHO_HORAS_DA_EQUIPE] = horas.join(",");
+    try {
+      if ((await numeroDaConversa(supabase as never, organizationId, opcoes.conversaDoTurno)) === "salao") {
+        cabecalhos[CABECALHO_AGENDA] = "salao";
+      }
+    } catch (err) {
+      // Sem saber o número, a agenda ficaria a da Shirley: melhor turno sem agenda do que horário errado.
+      logger.warn("numero da conversa nao resolvido — agenda fica fora deste turno", {
+        organization_id: organizationId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
   }
 
   try {

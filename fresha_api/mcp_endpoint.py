@@ -27,10 +27,15 @@ Quem está conversando: o CRM manda o telefone no cabeçalho X-Deskcomm-Contato-
 banco dele (ou só X-Deskcomm-Contato-Id, quando o WhatsApp não informa o número). Só os cabeçalhos
 identificam a cliente; nada que a IA escreva nos argumentos vale. Sem eles, tudo que é de uma
 cliente é recusado. As regras de horário ficam em agenda.py.
+
+Qual agenda: o número da Shirley só alcança a agenda dela. O número do salão (cabeçalho
+X-Deskcomm-Agenda: salao, posto pelo CRM) alcança Shirley, Maju e Ana, e as ferramentas ganham o
+argumento `profissional`. Sem o cabeçalho, vale a regra mais restrita.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -53,7 +58,12 @@ from .config import TIMEZONE, SessionExpired
 router = APIRouter()
 log = logging.getLogger(__name__)
 
-SHIRLEY_ID = "2715506"
+SHIRLEY_ID, MAJU_ID, ANA_ID = "2715506", "3287717", "3301035"
+# As agendas do número do salão, pelo nome que a assistente usa.
+PROFISSIONAIS = {"shirley": SHIRLEY_ID, "maju": MAJU_ID, "ana": ANA_ID}
+NOMES = {SHIRLEY_ID: "Shirley", MAJU_ID: "Maju", ANA_ID: "Ana"}
+# Pedidos só disto vão para a Ana, sem perguntar preferência.
+DA_ANA = ("tratamento", "detox", "finaliza", "penteado")
 PROTOCOL_VERSION = "2025-03-26"
 
 DIAS_SEMANA_PT = [
@@ -104,12 +114,17 @@ def _fmt_dur(seconds: Optional[int]) -> str:
 CABECALHO_TELEFONE = "x-deskcomm-contato-telefone"
 CABECALHO_CONTATO = "x-deskcomm-contato-id"
 CABECALHO_HORAS_DA_EQUIPE = "x-deskcomm-horas-da-equipe"  # tiradas pelo CRM das mensagens que a equipe escreveu
+CABECALHO_AGENDA = "x-deskcomm-agenda"  # "salao" no número do salão; ausente = só a agenda da Shirley
 HORIZONTE_DIAS = 62  # até onde procuramos os próximos agendamentos da cliente
 SERVICO_PADRAO = [("Corte de cabelo", 90)]
 _MEMORIA_SEGUNDOS = 600
 BUSCA_ABERTURA_DIAS = 30  # até onde procuramos quando o salão volta
 # Agendamentos recém-criados: a leitura da Fresha pode demorar a mostrá-los, e o CRM pode repetir a chamada.
 _recentes: dict[tuple, tuple[float, list[str]]] = {}
+# O que foi marcado ou remarcado há pouco: a lista da Fresha leva alguns segundos para mostrar, e dois
+# números disputam as mesmas vagas. Guarda (quando, profissional, evento) por agendamento.
+_marcados: dict[str, tuple[float, str, dict]] = {}
+_ATRASO_DA_LISTA_SEGUNDOS = 60
 # Cadastros criados aqui, por conversa: cobre a demora da busca da Fresha e os salvos sem telefone.
 _cadastrados: dict[str, list[dict]] = {}
 
@@ -222,14 +237,28 @@ def visitas(inicio: str, fim: str) -> list[dict]:
     ]
 
 
+def lembra_o_salao(dia: str) -> bool:
+    """Chave dos lembretes da Maju e da Ana: `ligado`, ou uma data, que vale só para aquele dia.
+
+    Desligada, a rotina só olha a agenda da Shirley."""
+    return os.environ.get("LEMBRETES_DO_SALAO", "").strip().lower() in ("ligado", dia)
+
+
 def a_confirmar(dia: str) -> list[dict]:
-    """Agenda da Shirley num dia, uma linha por telefone, para a rotina que pede confirmação de presença."""
+    """Agenda do dia, uma linha por telefone, para a rotina que pede confirmação de presença.
+
+    `numero` diz por qual WhatsApp falar: quem tem horário com a Shirley é lembrada só pelo dela."""
     chaves = {c["cliente_id"]: k for k, cs in _ler_sem_telefone().items() for c in cs}
+    quem = list(NOMES) if lembra_o_salao(dia) else [SHIRLEY_ID]
     linhas: dict[str, dict] = {}
-    for a in sorted(fresha.list_appointments(dia, dia, employee_ids=[SHIRLEY_ID]), key=lambda a: a["start"]):
+    for a in sorted(fresha.list_appointments(dia, dia, employee_ids=quem), key=lambda a: a["start"]):
         cliente_id = str(a["customerId"])
         chave = chaves.get(cliente_id) or _chave_telefone(a.get("customerPhone")) or f"sem_telefone:{cliente_id}"
-        linha = linhas.setdefault(chave, {"cliente": chave, "telefone": a.get("customerPhone"), "agendamentos": []})
+        linha = linhas.setdefault(
+            chave, {"cliente": chave, "telefone": a.get("customerPhone"), "numero": "salao", "agendamentos": []}
+        )
+        if str(a.get("employeeId")) == SHIRLEY_ID:
+            linha["numero"] = "shirley"
         linha["agendamentos"].append(
             {
                 "agendamento_id": str(a["appointmentId"]),
@@ -237,6 +266,7 @@ def a_confirmar(dia: str) -> list[dict]:
                 "nome": ((a.get("customerName") or "").split() or [""])[0],
                 "hora": a["start"][11:16],
                 "status": a["systemStatus"],
+                "profissional": NOMES.get(str(a.get("employeeId")), ""),
             }
         )
     return list(linhas.values())
@@ -348,25 +378,31 @@ def _proximos_da_conversa(telefone: Optional[str]) -> list[dict]:
     return list(por_id.values())
 
 
-def _agendamento_da_conversa(args: dict[str, Any], telefone: Optional[str]) -> tuple[dict, list[dict]]:
+def _agendamento_da_conversa(
+    args: dict[str, Any], telefone: Optional[str], salao: bool, so_confirma: bool = False
+) -> tuple[dict, list[dict]]:
     proximos = _proximos_da_conversa(telefone)
     pedido = str(args.get("agendamento_id") or "").strip()
     for item in proximos:
         if item["agendamento_id"] == pedido:
-            for nome in item["servicos"]:
-                _so_a_equipe_marca(nome)
+            # O lembrete único cita também o penteado: confirmar presença não mexe nele.
+            if not (so_confirma and lembra_o_salao(item["data"])):
+                for nome in item["servicos"]:
+                    _so_a_equipe_marca(nome, salao)
             return item, proximos
     raise Recusa(
         "Não encontrei esse agendamento entre os próximos desta cliente. Use fresha_meus_agendamentos."
     )
 
 
-def _so_a_equipe_marca(nome: str) -> None:
+def _so_a_equipe_marca(nome: str, salao: bool) -> None:
+    if salao and "penteado" in nome.lower():
+        return
     if agenda.eh_de_outra_pessoa(nome):
         raise Recusa(f"{nome.strip()} é com a equipe. Não ofereça horário: avise a cliente e passe o atendimento.")
 
 
-def _servicos_da_shirley(args: dict[str, Any]) -> list[tuple[str, str, int]]:
+def _servicos(args: dict[str, Any], salao: bool) -> list[tuple[str, str, int]]:
     """[(nivel_preco_id, nome, minutos)] dos serviços pedidos, conferidos no catálogo."""
     ids = args.get("niveis_preco_ids") or []
     ids = list(dict.fromkeys(str(i).strip() for i in (ids if isinstance(ids, list) else [ids])))
@@ -377,38 +413,85 @@ def _servicos_da_shirley(args: dict[str, Any]) -> list[tuple[str, str, int]]:
             raise Recusa("Corte masculino é o mesmo Corte de cabelo, pelo mesmo valor. Use o nivel_preco_id do Corte de cabelo.")
         if "anivers" in info["serviceName"].lower():
             raise Recusa("O Tratamento Aniversário é com a equipe. Avise a cliente e passe o atendimento.")
-        _so_a_equipe_marca(info["serviceName"])
+        _so_a_equipe_marca(info["serviceName"], salao)
         if fresha.is_internal_service(info["serviceName"]):
             raise Recusa("Esse serviço é de uso interno e não pode ser oferecido. Se a cliente insistir, passe para a equipe.")
-        if SHIRLEY_ID not in info["employeeIds"]:
-            raise Recusa(f"{info['serviceName'].strip()} não é feito pela Shirley. Passe para a equipe.")
         servicos.append((pid, info["serviceName"].strip(), round((info["durationSeconds"] or 0) / 60)))
     return servicos
 
 
-def _so_shirley(profissional_id: Any) -> None:
-    if str(profissional_id or SHIRLEY_ID).strip() != SHIRLEY_ID:
+def _quem_atende(args: dict[str, Any], servicos: list[tuple[str, str, int]], salao: bool) -> str:
+    """O id da profissional. No número da Shirley é sempre ela; no do salão, a pedida ou a Ana."""
+    if not salao:
+        _so_desta_agenda(args.get("profissional_id"), salao)
+        prof = SHIRLEY_ID
+    elif args.get("profissional"):
+        pedida = _sem_acento(str(args["profissional"])).split()[0]
+        if pedida not in PROFISSIONAIS:
+            raise Recusa("Profissional inválida. Use shirley, maju ou ana; para outra pessoa, passe para a equipe.")
+        prof = PROFISSIONAIS[pedida]
+    elif servicos and all(any(p in nome.lower() for p in DA_ANA) for _, nome, _ in servicos):
+        prof = ANA_ID
+    else:
+        raise Recusa("Falta saber a profissional: pergunte se a cliente tem preferência entre a Shirley e a Maju.")
+    for pid, nome, _ in servicos:
+        if prof not in fresha.pricing_level_info(pid)["employeeIds"]:
+            raise Recusa(
+                f"{nome} não é feito pela {NOMES[prof]}. " + ("Veja quem faz em fresha_listar_servicos." if salao else "Passe para a equipe.")
+            )
+    return prof
+
+
+def _so_desta_agenda(profissional_id: Any, salao: bool) -> None:
+    pedida = str(profissional_id or SHIRLEY_ID).strip()
+    if salao and pedida not in NOMES:
+        raise Recusa("Só as agendas da Shirley, da Maju e da Ana são automáticas. Para outra profissional, passe para a equipe.")
+    if not salao and pedida != SHIRLEY_ID:
         raise Recusa("Só a agenda da Shirley é automática. Para outra profissional, passe para a equipe.")
 
 
-def _agenda_da_shirley(inicio: date, fim: date) -> list[dict]:
-    return fresha.list_appointments(
-        inicio.isoformat(), fim.isoformat(), employee_ids=[SHIRLEY_ID], include_blocks=True
+def _agenda_de(prof: str, inicio: date, fim: date) -> list[dict]:
+    """Uma profissional por vez: na consulta conjunta a Fresha não diz de quem é cada bloqueio."""
+    eventos = fresha.list_appointments(inicio.isoformat(), fim.isoformat(), employee_ids=[prof], include_blocks=True)
+    agora = time.monotonic()
+    for aid in [a for a, (quando, _, _) in _marcados.items() if agora - quando > _ATRASO_DA_LISTA_SEGUNDOS]:
+        del _marcados[aid]
+    novos = {aid: ev for aid, (_, dela, ev) in _marcados.items() if dela == prof}
+    return [e for e in eventos if str(e.get("appointmentId")) not in novos] + [
+        ev for ev in novos.values() if inicio.isoformat() <= ev["start"][:10] <= fim.isoformat()
+    ]
+
+
+def _lembrar_marcado(aid: str, prof: str, dia: date, hora: str, nome: str, minutos: int, cliente: str) -> None:
+    inicio = datetime.fromisoformat(f"{dia.isoformat()}T{hora}")
+    _marcados[aid] = (
+        time.monotonic(),
+        prof,
+        {
+            "appointmentId": aid,
+            "start": inicio.isoformat(),
+            "end": (inicio + timedelta(minutes=minutos)).isoformat(),
+            "customerId": cliente,
+            "serviceName": nome,
+            "employeeId": prof,
+        },
     )
 
 
 def _esquecer_recente(agendamento_id: str) -> None:
+    _marcados.pop(agendamento_id, None)
     for chave in [k for k, (_, ids) in _recentes.items() if agendamento_id in ids]:
         del _recentes[chave]
 
 
 def _conferir_horario(
-    acao: str, dia: date, hora: str, servicos: list[tuple[str, int]], eventos: list[dict], cliente: str, args: dict[str, Any], horas_da_equipe: frozenset[str]
+    prof: str, acao: str, dia: date, hora: str, servicos: list[tuple[str, int]], eventos: list[dict], cliente: str, args: dict[str, Any], horas_da_equipe: frozenset[str]
 ) -> None:
     """O horário que a equipe ofereceu pode quebrar o ritmo, mas só se a hora está nas mensagens dela."""
     agora, escrita = _agora(), hora in horas_da_equipe
     da_equipe = escrita and args.get("passado_pela_equipe") is True
-    motivo = agenda.recusa_do_horario(dia, hora, servicos, eventos, agora, cliente, da_equipe)
+    recusa = agenda.recusa_do_horario if prof == SHIRLEY_ID else agenda.recusa_uma_por_vez
+    motivo = recusa(dia, hora, servicos, eventos, agora, cliente, da_equipe)
     if not motivo:
         return
     if da_equipe:
@@ -416,7 +499,7 @@ def _conferir_horario(
             f"{acao} {motivo} Como foi a equipe que passou esse horário, não ofereça outro: "
             "avise a cliente que a equipe vai confirmar e passe o atendimento (request_human_handoff)."
         )
-    if escrita and agenda.recusa_do_horario(dia, hora, servicos, eventos, agora, cliente, True) is None:
+    if escrita and recusa(dia, hora, servicos, eventos, agora, cliente, True) is None:
         raise Recusa(
             f"{acao} {motivo} Mas a equipe escreveu {hora} nesta conversa: se foi ela que ofereceu esse dia e hora, "
             "chame de novo com passado_pela_equipe=true."
@@ -424,21 +507,21 @@ def _conferir_horario(
     raise Recusa(f"{acao} {motivo} Consulte fresha_ver_horarios_livres.")
 
 
-def _agendar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: frozenset[str]) -> tuple[str, Any]:
-    _so_shirley(args.get("profissional_id"))
+def _agendar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: frozenset[str], salao: bool) -> tuple[str, Any]:
     dia, hora = _ler_data(args.get("data")), _ler_hora(args.get("hora"))
-    servicos = _servicos_da_shirley(args)
+    servicos = _servicos(args, salao)
     if not servicos:
         raise Recusa("Informe o serviço em niveis_preco_ids.")
+    prof = _quem_atende(args, servicos, salao)
     cliente = _cliente_da_conversa(args, telefone)
 
-    chave = (cliente, tuple(sorted(s[0] for s in servicos)), dia, hora)
+    chave = (cliente, prof, tuple(sorted(s[0] for s in servicos)), dia, hora)
     feito = _recentes.get(chave)
     if feito and time.monotonic() - feito[0] < _MEMORIA_SEGUNDOS:
         ids = feito[1]
         return f"Esse agendamento já estava feito (agendamento_id={', '.join(ids)}).", {"agendamento_ids": ids}
 
-    eventos = _agenda_da_shirley(dia, dia)
+    eventos = _agenda_de(prof, dia, dia)
     nomes = {nome for _, nome, _ in servicos}
     for ev in eventos:
         if ev.get("type") != "BLOCK" and str(ev.get("customerId")) == cliente:
@@ -448,13 +531,13 @@ def _agendar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: fro
                     f"A cliente já tem {existente} nesse dia às {ev['start'][11:16]}. "
                     "Confirme com ela; se for para mudar, use fresha_remarcar."
                 )
-    _conferir_horario("Não agendei.", dia, hora, [(n, m) for _, n, m in servicos], eventos, cliente, args, horas_da_equipe)
+    _conferir_horario(prof, "Não agendei.", dia, hora, [(n, m) for _, n, m in servicos], eventos, cliente, args, horas_da_equipe)
 
     ids: list[str] = []
     # O corte por último: se algo falhar no meio, o que fica marcado não ocupa a Shirley.
-    for pid, nome, _ in sorted(servicos, key=lambda s: agenda.eh_corte(s[1])):
+    for pid, nome, minutos in sorted(servicos, key=lambda s: agenda.eh_corte(s[1])):
         try:
-            res = fresha.book_appointment(cliente, pid, SHIRLEY_ID, dia.isoformat(), hora)
+            res = fresha.book_appointment(cliente, pid, prof, dia.isoformat(), hora)
         except Exception as exc:
             if not ids:
                 raise
@@ -463,6 +546,7 @@ def _agendar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: fro
                 "Não tente de novo: passe para a equipe."
             )
         ids.append(str(res["appointmentId"]))
+        _lembrar_marcado(ids[-1], prof, dia, hora, nome, minutos, cliente)
     _recentes[chave] = (time.monotonic(), ids)
     return (
         f"Agendamento confirmado no Fresha! {', '.join(n for _, n, _ in servicos)} em "
@@ -472,10 +556,11 @@ def _agendar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: fro
     )
 
 
-def _remarcar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: frozenset[str]) -> tuple[str, Any]:
+def _remarcar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: frozenset[str], salao: bool) -> tuple[str, Any]:
     dia, hora = _ler_data(args.get("data")), _ler_hora(args.get("hora"))
-    atual, proximos = _agendamento_da_conversa(args, telefone)
-    _so_shirley(atual["profissional_id"])
+    atual, proximos = _agendamento_da_conversa(args, telefone, salao)
+    prof = atual["profissional_id"]
+    _so_desta_agenda(prof, salao)
     aid = atual["agendamento_id"]
     if (atual["data"], atual["hora"]) == (dia.isoformat(), hora):
         raise Recusa("O agendamento já está nesse dia e horário.")
@@ -485,11 +570,12 @@ def _remarcar(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: fr
     ):
         raise Recusa("A cliente tem mais de um serviço nesse dia. Passe a remarcação para a equipe.")
 
-    eventos = [e for e in _agenda_da_shirley(dia, dia) if str(e.get("appointmentId")) != aid]
+    eventos = [e for e in _agenda_de(prof, dia, dia) if str(e.get("appointmentId")) != aid]
     servico = [(atual["servicos"][0], atual["minutos"])]
-    _conferir_horario("Não remarquei.", dia, hora, servico, eventos, atual["cliente_id"], args, horas_da_equipe)
+    _conferir_horario(prof, "Não remarquei.", dia, hora, servico, eventos, atual["cliente_id"], args, horas_da_equipe)
     res = fresha.reschedule(aid, dia.isoformat(), hora, bool(args.get("avisar_cliente", False)))
     _esquecer_recente(aid)
+    _lembrar_marcado(aid, prof, dia, hora, *servico[0], atual["cliente_id"])
     return f"Agendamento {aid} remarcado para {dia.strftime('%d/%m/%Y')} às {hora}.", res
 
 
@@ -687,6 +773,41 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def _ferramentas(salao: bool) -> list[dict[str, Any]]:
+    """As mesmas ferramentas; no número do salão, com a escolha da profissional."""
+    if not salao:
+        return TOOLS
+    escolha = {
+        "type": "string",
+        "enum": list(PROFISSIONAIS),
+        "description": (
+            "Quem atende. Só finalização, tratamento, detox ou penteado: deixe em branco (já vai para a agenda certa), "
+            "salvo se a cliente pediu alguém. Nos outros serviços é obrigatório: pergunte a preferência antes."
+        ),
+    }
+    descricoes = {
+        "fresha_ver_horarios_livres": (
+            "Consulta a agenda real da profissional e retorna os horários livres, já descontando bloqueios, "
+            "folgas, horários passados e as regras do salão. Informe os serviços: a duração muda as vagas. "
+            "A primeira linha diz o horário mais próximo; se o período pedido estiver cheio, já é o próximo depois dele."
+        ),
+        "fresha_agendar": (
+            "Cria um agendamento real na agenda da profissional. Antes, consulte fresha_ver_horarios_livres com a mesma "
+            "profissional e confirme data, hora e serviço com a cliente. Horário fora das regras é recusado."
+        ),
+    }
+    ferramentas = copy.deepcopy(TOOLS)
+    for f in ferramentas:
+        f["description"] = descricoes.get(f["name"], f["description"])
+        campos = f["inputSchema"]["properties"]
+        if f["name"] in descricoes or f["name"] == "fresha_lista_espera":
+            campos.pop("profissional_id", None)
+            campos["profissional"] = copy.deepcopy(escolha)
+        if f["name"] == "fresha_lista_espera":
+            campos["profissional"]["enum"].append("qualquer")
+    return ferramentas
+
+
 def _ler_nascimento(texto: Any) -> Optional[tuple[int, int, Optional[int]]]:
     """Aceita 05/03/1990, 1990-03-05 e 05/03 (sem ano)."""
     s = str(texto or "").strip()
@@ -720,13 +841,17 @@ def _espera_da_conversa(telefone: Optional[str]) -> list[dict]:
 
 
 def _call_tool(
-    name: str, args: dict[str, Any], telefone: Optional[str] = None, horas_da_equipe: frozenset[str] = frozenset()
+    name: str,
+    args: dict[str, Any],
+    telefone: Optional[str] = None,
+    horas_da_equipe: frozenset[str] = frozenset(),
+    salao: bool = False,
 ) -> tuple[str, Any]:
-    """telefone e horas_da_equipe vêm dos cabeçalhos do CRM. Nunca dos argumentos."""
+    """telefone, horas_da_equipe e salao vêm dos cabeçalhos do CRM. Nunca dos argumentos."""
     if name == "fresha_listar_servicos":
         busca = str(args.get("busca") or "").strip().lower()
         svcs = fresha.list_client_services()
-        staff_map = {str(s["id"]): s["fullName"] for s in fresha.list_staff()}
+        staff_map = NOMES if salao else {str(s["id"]): s["fullName"] for s in fresha.list_staff()}
         filtrados = []
         linhas = []
         for s in svcs:
@@ -734,7 +859,7 @@ def _call_tool(
             nome = s.get("name") or ""
             if busca and busca not in nome.lower() and busca not in cat.lower():
                 continue
-            profs = [staff_map.get(str(eid), str(eid)) for eid in (s.get("employeeIds") or [])]
+            profs = [staff_map.get(str(eid), str(eid)) for eid in (s.get("employeeIds") or []) if not salao or str(eid) in NOMES]
             levels = s.get("pricingLevels") or []
             filtrados.append({**s, "professionals": profs})
             for pl in levels:
@@ -748,23 +873,29 @@ def _call_tool(
         return texto, filtrados
 
     if name == "fresha_listar_profissionais":
-        staff = fresha.list_staff()
+        staff = [{"id": i, "fullName": n} for i, n in NOMES.items()] if salao else fresha.list_staff()
         texto = "\n".join(f"- {p['fullName']} (profissional_id={p['id']})" for p in staff)
         return texto, staff
 
     if name == "fresha_salao_aberto":
         momento = _ler_momento(args["quando"]) if args.get("quando") else _agora()
-        eventos = _agenda_da_shirley(momento.date(), momento.date() + timedelta(days=BUSCA_ABERTURA_DIAS))
+        # No número do salão, basta uma das agendas estar aberta.
+        agendas = [
+            _agenda_de(prof, momento.date(), momento.date() + timedelta(days=BUSCA_ABERTURA_DIAS))
+            for prof in (NOMES if salao else [SHIRLEY_ID])
+        ]
+        aberto = lambda m: any(agenda.salao_aberto(m, eventos) for eventos in agendas)
         dia = ""
         if momento.date() > _agora().date():
             manha, tarde = (
-                "aberta" if agenda.salao_aberto(momento.replace(hour=h, minute=0, second=0, microsecond=0), eventos) else "fechada"
+                "aberta" if aberto(momento.replace(hour=h, minute=0, second=0, microsecond=0)) else "fechada"
                 for h in (10, 15)
             )
             dia = f" Dia {momento.strftime('%d/%m/%Y')}: manhã {manha}, tarde {tarde}."
-        if agenda.salao_aberto(momento, eventos):
+        if aberto(momento):
             return f"Aberto: há equipe para responder.{dia}", {"aberto": True, "volta": None}
-        volta = agenda.proxima_abertura(momento, eventos, BUSCA_ABERTURA_DIAS)
+        voltas = [agenda.proxima_abertura(momento, eventos, BUSCA_ABERTURA_DIAS) for eventos in agendas]
+        volta = min((v for v in voltas if v), default=None)
         if volta is None:
             return f"Fechado, sem data de volta na agenda. Não prometa data.{dia}", {"aberto": False, "volta": None}
         return (
@@ -773,29 +904,35 @@ def _call_tool(
         )
 
     if name == "fresha_ver_horarios_livres":
-        _so_shirley(args.get("profissional_id"))
         agora = _agora()
         inicio = _ler_data(args["data_inicio"]) if args.get("data_inicio") else agora.date()
         inicio = max(inicio, agora.date())
         dias = max(1, min(int(args.get("dias") or 3), 7))
-        servicos = [(n, m) for _, n, m in _servicos_da_shirley(args)] or SERVICO_PADRAO
+        pedidos = _servicos(args, salao)
+        prof = _quem_atende(args, pedidos, salao)
+        servicos = [(n, m) for _, n, m in pedidos] or SERVICO_PADRAO
         outras = args.get("niveis_preco_ids_outras_pessoas") or []
         pessoas = [servicos] + [
-            [(n, m) for _, n, m in _servicos_da_shirley({"niveis_preco_ids": ids})] or SERVICO_PADRAO
+            [(n, m) for _, n, m in _servicos({"niveis_preco_ids": ids}, salao)] or SERVICO_PADRAO
             for ids in (outras if isinstance(outras, list) else [outras])
         ]
         em_grupo = len(pessoas) > 1
+        if em_grupo and prof != SHIRLEY_ID:
+            raise Recusa(
+                "Essa agenda atende uma cliente por vez. Consulte cada pessoa separadamente e ofereça horários "
+                "seguidos ou, se elas aceitarem, profissionais diferentes."
+            )
         um = lambda v: v if isinstance(v, str) else f"{', '.join(v[:-1])} e {v[-1]}"
         texto = lambda vagas: (" | " if em_grupo else ", ").join(um(v) for v in vagas) or "sem vaga"
         livres_em = lambda d, eventos: (
             agenda.grupos_do_dia(d, pessoas, eventos, agora)
             if em_grupo
-            else agenda.horarios_do_dia(d, servicos, eventos, agora)
+            else (agenda.horarios_do_dia if prof == SHIRLEY_ID else agenda.horarios_uma_por_vez)(d, servicos, eventos, agora)
         )
         rotulo = lambda d: f"{d.strftime('%d/%m/%Y')} ({DIAS_SEMANA_PT[d.weekday()]})"
         primeiro = lambda d, livres: next(({"data": d.isoformat(), "hora": h} for h in livres["manha"] + livres["tarde"]), None)
 
-        eventos = _agenda_da_shirley(inicio, inicio + timedelta(days=dias - 1))
+        eventos = _agenda_de(prof, inicio, inicio + timedelta(days=dias - 1))
         proximo = None
         resumo_dias = []
         linhas = []
@@ -815,7 +952,7 @@ def _call_tool(
 
         if proximo is None:  # nada no que foi pedido: a resposta já traz a próxima vaga, sem outra consulta
             depois = inicio + timedelta(days=dias)
-            eventos = _agenda_da_shirley(depois, depois + timedelta(days=BUSCA_ABERTURA_DIAS))
+            eventos = _agenda_de(prof, depois, depois + timedelta(days=BUSCA_ABERTURA_DIAS))
             for offset in range(BUSCA_ABERTURA_DIAS + 1):
                 d = depois + timedelta(days=offset)
                 proximo = primeiro(d, livres_em(d, eventos))
@@ -832,7 +969,7 @@ def _call_tool(
                 "mesmo fora da lista abaixo: não ofereça outro. Com o aceite da cliente, use fresha_agendar com passado_pela_equipe=true.",
             )
         return "\n".join(linhas), {
-            "profissional_id": SHIRLEY_ID, "servicos": [n for n, _ in servicos], "mais_proximo": proximo, "dias": resumo_dias,
+            "profissional_id": prof, "servicos": [n for n, _ in servicos], "mais_proximo": proximo, "dias": resumo_dias,
         }
 
     if name == "fresha_buscar_cliente":
@@ -857,16 +994,16 @@ def _call_tool(
         return _criar_cliente(args, telefone)
 
     if name == "fresha_agendar":
-        return _agendar(args, telefone, horas_da_equipe)
+        return _agendar(args, telefone, horas_da_equipe, salao)
 
     if name == "fresha_remarcar":
-        return _remarcar(args, telefone, horas_da_equipe)
+        return _remarcar(args, telefone, horas_da_equipe, salao)
 
     if name == "fresha_confirmar_ou_cancelar":
         acao = str(args.get("acao") or "").strip()
         if acao not in ("confirmado", "nao_confirmado", "cancelar"):
             raise Recusa("Ação inválida. Use confirmado, nao_confirmado ou cancelar.")
-        item, proximos = _agendamento_da_conversa(args, telefone)
+        item, proximos = _agendamento_da_conversa(args, telefone, salao, so_confirma=acao == "confirmado")
         aid = item["agendamento_id"]
         if acao == "cancelar":
             res = fresha.cancel(
@@ -876,8 +1013,10 @@ def _call_tool(
             )
             _esquecer_recente(aid)
             return f"Agendamento {aid} cancelado no Fresha.", res
-        if acao == "confirmado":  # o "sim" vale para tudo o que a conversa tem com a mesma profissional no dia
-            do_dia = [p for p in proximos if (p["data"], p["profissional_id"]) == (item["data"], item["profissional_id"])]
+        if acao == "confirmado":
+            # O "sim" vale para tudo o que o lembrete citou: a mesma profissional ou, no lembrete único, as três.
+            juntas = set(NOMES) if lembra_o_salao(item["data"]) and item["profissional_id"] in NOMES else {item["profissional_id"]}
+            do_dia = [p for p in proximos if p["data"] == item["data"] and p["profissional_id"] in juntas]
             for p in do_dia:
                 fresha.set_status(p["agendamento_id"], acao)
             horas = ", ".join(sorted({p["hora"] for p in do_dia}))
@@ -900,14 +1039,18 @@ def _call_tool(
             res = fresha.remove_from_waitlist(eid)
             return f"Entrada {eid} removida da lista de espera.", res
         if acao == "incluir":
-            prof = str(args.get("profissional_id") or SHIRLEY_ID).strip()
-            prof_val = None if prof == "qualquer" else prof
             servicos = [str(x) for x in args.get("niveis_preco_ids") or []]
             nomes = [fresha.pricing_level_info(s)["serviceName"] for s in servicos]
             for nome in nomes:
-                _so_a_equipe_marca(nome)
+                _so_a_equipe_marca(nome, salao)
             if not nomes or any(fresha.is_internal_service(n) for n in nomes):
                 raise Recusa("Informe em niveis_preco_ids um serviço da lista fresha_listar_servicos, ou passe para a equipe.")
+            if salao:
+                qualquer = args.get("profissional") == "qualquer"
+                prof_val = None if qualquer else _quem_atende(args, [(i, n.strip(), 0) for i, n in zip(servicos, nomes)], salao)
+            else:
+                prof = str(args.get("profissional_id") or SHIRLEY_ID).strip()
+                prof_val = None if prof == "qualquer" else prof
             d_ini = str(args.get("data_inicio") or _agora().date().isoformat())
             d_fim = str(args.get("data_fim") or d_ini)
             periodo: dict[str, str] = {"fromDate": d_ini, "toDate": d_fim}
@@ -965,8 +1108,9 @@ async def mcp_endpoint(request: Request):
     if method == "ping":
         return JSONResponse(content={"jsonrpc": "2.0", "id": req_id, "result": {}})
 
+    salao = (request.headers.get(CABECALHO_AGENDA) or "").strip().lower() == "salao"
     if method == "tools/list":
-        return JSONResponse(content={"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}})
+        return JSONResponse(content={"jsonrpc": "2.0", "id": req_id, "result": {"tools": _ferramentas(salao)}})
 
     if method == "tools/call":
         tool_name = str(params.get("name") or "")
@@ -976,7 +1120,7 @@ async def mcp_endpoint(request: Request):
             if not quem and request.headers.get(CABECALHO_CONTATO):
                 quem = f"contato:{request.headers.get(CABECALHO_CONTATO)}"
             horas = frozenset(re.findall(r"\d{2}:\d{2}", request.headers.get(CABECALHO_HORAS_DA_EQUIPE) or ""))
-            texto, dados = _call_tool(tool_name, tool_args, quem, horas)
+            texto, dados = _call_tool(tool_name, tool_args, quem, horas, salao)
             return JSONResponse(
                 content={
                     "jsonrpc": "2.0",

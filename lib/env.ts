@@ -749,6 +749,7 @@ const schema = z.object({
   FRESHA_SYNC_ORG_ID: z.string().optional().default(""),
   /** `ligado` = o cron `confirmacao-de-horario` escreve para as clientes e cancela por silêncio. */
   LEMBRETE_DE_HORARIO: z.string().optional().default(""),
+  LEMBRETE_NA_VESPERA: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

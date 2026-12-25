@@ -183,7 +183,7 @@ def listar_visitas(inicio: date, fim: date):
 
 @app.get("/a-confirmar", dependencies=auth, tags=["agendamentos"])
 def listar_a_confirmar(dia: date):
-    """Agenda da Shirley no dia, por telefone, para a rotina de confirmação de presença do CRM."""
+    """Agenda do dia, por telefone e com o número que deve falar com cada uma, para a rotina de confirmação de presença do CRM."""
     return a_confirmar(dia.isoformat())
 
 

@@ -60,6 +60,7 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
         self.f.is_internal_service.side_effect = client.is_internal_service
         mcp._recentes.clear()
+        mcp._marcados.clear()
         pasta = tempfile.TemporaryDirectory()
         self.addCleanup(pasta.cleanup)
         p = mock.patch.dict(os.environ, {"FRESHA_DADOS_DIR": pasta.name})
@@ -899,6 +900,230 @@ class ConfirmacaoDeHorario(Base):
         ]
         mcp._call_tool("fresha_confirmar_ou_cancelar", {"agendamento_id": "1", "acao": "cancelar"}, FONE_ANA)
         self.f.cancel.assert_called_once()
+
+
+MAJU, ANA_P = mcp.MAJU_ID, mcp.ANA_ID
+PENTEADO, AVALIACAO = "15409727", "15409814"
+NIVEIS_DO_SALAO = {
+    CORTE: ("Corte de cabelo", 90, [SHIRLEY, MAJU]),
+    TRAT: ("Tratamento", 75, [SHIRLEY, MAJU, ANA_P]),
+    MECHAS: ("Mechas", 300, [SHIRLEY, MAJU]),
+    FINAL: ("Finalização", 60, [SHIRLEY, MAJU, ANA_P]),
+    DETOX: ("Detox ", 150, [SHIRLEY, MAJU, ANA_P]),
+    AVALIACAO: ("Avaliação", 30, [SHIRLEY, MAJU]),
+    PENTEADO: ("Penteado", 90, [MAJU, ANA_P]),
+    MAQUIAGEM: ("Maquiagem", 60, ["999"]),
+}
+
+
+class NumeroDoSalao(Base):
+    """O cabeçalho do salão abre as agendas da Maju e da Ana; sem ele, só a da Shirley."""
+
+    DIA = "2026-12-23"
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(NIVEIS, NIVEIS_DO_SALAO)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def chamar(self, tool, salao=True, **args):
+        return mcp._call_tool(tool, args, FONE_ANA, salao=salao)
+
+    def vagas(self, *servicos, **args):
+        d = self.chamar("fresha_ver_horarios_livres", data_inicio=self.DIA, dias=1, niveis_preco_ids=list(servicos), **args)[1]
+        return d["profissional_id"], d["dias"][0]["manha"] + d["dias"][0]["tarde"]
+
+    def marcar(self, hora, *servicos, **args):
+        return self.chamar("fresha_agendar", data=self.DIA, hora=hora, niveis_preco_ids=list(servicos), **args)
+
+    def quem_marcou(self):
+        return [(c.args[1], c.args[2]) for c in self.f.book_appointment.call_args_list]
+
+    def test_tratamento_finalizacao_detox_e_penteado_vao_para_a_ana_sem_perguntar(self):
+        for servicos in ([TRAT], [FINAL], [DETOX], [PENTEADO], [TRAT, FINAL]):
+            self.assertEqual(self.vagas(*servicos)[0], ANA_P)
+
+    def test_corte_mechas_e_avaliacao_pedem_a_preferencia(self):
+        for servicos in ([CORTE], [MECHAS], [AVALIACAO], [CORTE, TRAT]):
+            self.recusa("preferência entre a Shirley e a Maju", self.vagas, *servicos)
+            self.recusa("preferência entre a Shirley e a Maju", self.marcar, "14:00", *servicos)
+
+    def test_a_preferencia_da_cliente_vence(self):
+        self.marcar("14:00", TRAT, profissional="maju")
+        self.assertEqual(self.quem_marcou(), [(TRAT, MAJU)])
+
+    def test_so_quem_faz_o_servico(self):
+        self.recusa("não é feito pela Ana", self.marcar, "14:00", CORTE, profissional="ana")
+        self.recusa("não é feito pela Shirley", self.marcar, "14:00", PENTEADO, profissional="shirley")
+        self.recusa("inválida", self.marcar, "14:00", CORTE, profissional="vitoria")
+
+    def test_maju_atende_um_corte_atras_do_outro(self):
+        self.eventos = [ag(f"{self.DIA}T10:30", f"{self.DIA}T12:00", prof=MAJU)]
+        prof, vagas = self.vagas(CORTE, profissional="maju")
+        self.assertEqual(prof, MAJU)
+        self.assertEqual(vagas[:3], ["09:00", "12:00", "12:30"])
+        self.assertEqual(vagas[-1], "17:30")
+        self.recusa("ocupado", self.marcar, "11:30", CORTE, profissional="maju")
+        self.recusa("ocupado", self.marcar, "09:30", CORTE, profissional="maju")
+
+    def test_oferece_o_instante_em_que_a_anterior_termina(self):
+        self.eventos = [ag(f"{self.DIA}T14:15", f"{self.DIA}T15:45", prof=MAJU)]
+        self.assertIn("15:45", self.vagas(CORTE, profissional="maju")[1])
+
+    def test_corte_com_tratamento_ocupa_uma_hora_e_meia(self):
+        self.eventos = [ag(f"{self.DIA}T15:30", f"{self.DIA}T17:00", prof=MAJU)]
+        self.assertIn("14:00", self.vagas(CORTE, TRAT, profissional="maju")[1])
+        self.marcar("14:00", CORTE, TRAT, profissional="maju")
+        self.assertEqual(self.quem_marcou(), [(TRAT, MAJU), (CORTE, MAJU)])
+
+    def test_meio_dia_e_livre_ate_ter_trava_de_almoco(self):
+        self.assertIn("12:00", self.vagas(FINAL)[1])
+        self.eventos = [{**bloqueio(f"{self.DIA}T12:00", f"{self.DIA}T13:00", "Almoço"), "employeeId": ANA_P}]
+        vagas = self.vagas(FINAL)[1]
+        self.assertIn("11:00", vagas)
+        self.assertFalse({"11:30", "12:00", "12:30"} & set(vagas))
+        self.recusa("bloqueado", self.marcar, "11:30", FINAL)
+
+    def test_a_agenda_de_uma_nao_fecha_a_da_outra(self):
+        self.eventos = [{**bloqueio(f"{self.DIA}T09:00", f"{self.DIA}T18:30"), "employeeId": MAJU}]
+        self.assertEqual(self.vagas(CORTE, profissional="maju")[1], [])
+        self.assertIn("10:00", self.vagas(FINAL)[1])
+        self.assertIn("10:00", self.vagas(CORTE, profissional="shirley")[1])
+
+    def test_shirley_segue_as_regras_dela_nos_dois_numeros(self):
+        self.eventos = [ag(f"{self.DIA}T10:00", f"{self.DIA}T11:30")]
+        do_salao = self.vagas(CORTE, profissional="shirley")[1]
+        self.assertEqual(do_salao, self.livres(self.DIA, [CORTE]))
+        self.assertIn("10:30", do_salao)
+        self.assertNotIn("12:00", do_salao)
+
+    def test_nada_passa_das_19h(self):
+        self.assertEqual(self.vagas(MECHAS, profissional="maju")[1][-1], "14:00")
+        self.recusa("fim do dia", self.marcar, "18:00", CORTE, profissional="maju")
+
+    def test_encaixe_da_equipe_nao_passa_por_cima_de_outra_cliente(self):
+        self.eventos = [ag(f"{self.DIA}T14:00", f"{self.DIA}T15:30", prof=MAJU)]
+        with self.assertRaises(mcp.Recusa):
+            mcp._call_tool(
+                "fresha_agendar",
+                {"data": self.DIA, "hora": "15:00", "niveis_preco_ids": [CORTE], "profissional": "maju", "passado_pela_equipe": True},
+                FONE_ANA, frozenset({"15:00"}), True,
+            )
+        self.f.book_appointment.assert_not_called()
+
+    def test_quem_vem_junto_nao_cabe_na_mesma_hora_com_a_maju(self):
+        self.recusa("uma cliente por vez", self.vagas, CORTE, profissional="maju", niveis_preco_ids_outras_pessoas=[[CORTE]])
+
+    def test_dois_numeros_nao_ocupam_a_mesma_vaga_enquanto_a_lista_atrasa(self):
+        """A lista da Fresha ainda não mostra o que a primeira marcou."""
+        self.marcar("14:00", CORTE, profissional="maju")
+        fone_bia = "5511911112222"
+        with self.assertRaisesRegex(mcp.Recusa, "ocupado"):
+            mcp._call_tool(
+                "fresha_agendar",
+                {"data": self.DIA, "hora": "14:30", "niveis_preco_ids": [CORTE], "profissional": "maju"}, fone_bia, salao=True,
+            )
+        self.marcar("16:00", CORTE, profissional="shirley")
+        with self.assertRaisesRegex(mcp.Recusa, "ocupado"):
+            mcp._call_tool("fresha_agendar", {"data": self.DIA, "hora": "16:00", "niveis_preco_ids": [CORTE]}, fone_bia)
+        self.assertEqual(self.f.book_appointment.call_count, 2)
+
+    def test_penteado_marca_so_no_numero_do_salao_e_maquiagem_em_nenhum(self):
+        self.marcar("14:00", PENTEADO)
+        self.assertEqual(self.quem_marcou(), [(PENTEADO, ANA_P)])
+        self.f.book_appointment.reset_mock()
+        self.recusa("equipe", self.chamar, "fresha_agendar", False, data=self.DIA, hora="15:30", niveis_preco_ids=[PENTEADO])
+        self.recusa("equipe", self.marcar, "15:30", MAQUIAGEM)
+
+    def test_numero_da_shirley_nao_alcanca_as_outras(self):
+        for args in ({"profissional": "maju"}, {"profissional": "maju", "profissional_id": SHIRLEY}):
+            self.f.book_appointment.reset_mock()
+            mcp._recentes.clear()
+            mcp._marcados.clear()
+            self.chamar("fresha_agendar", False, data=self.DIA, hora="14:00", niveis_preco_ids=[CORTE], **args)
+            self.assertEqual(self.quem_marcou(), [(CORTE, SHIRLEY)])
+        self.f.book_appointment.reset_mock()
+        self.eventos = [ag(f"{self.DIA}T14:00", f"{self.DIA}T15:30", cliente=ANA, aid="m1", prof=MAJU)]
+        self.recusa("só a agenda da Shirley", self.chamar, "fresha_remarcar", False, agendamento_id="m1", data=self.DIA, hora="16:00")
+
+    def test_remarca_na_agenda_da_propria_profissional(self):
+        self.eventos = [
+            ag(f"{self.DIA}T14:00", f"{self.DIA}T15:30", cliente=ANA, aid="m1", prof=MAJU),
+            ag(f"{self.DIA}T16:00", f"{self.DIA}T17:30", prof=MAJU),
+        ]
+        self.recusa("ocupado", self.chamar, "fresha_remarcar", agendamento_id="m1", data=self.DIA, hora="15:00")
+        self.chamar("fresha_remarcar", agendamento_id="m1", data=self.DIA, hora="14:30")
+        self.f.reschedule.assert_called_once()
+
+    def test_salao_aberto_se_uma_delas_atende(self):
+        self.eventos = [{**bloqueio("2026-12-22T09:00", "2026-12-22T18:30"), "employeeId": p} for p in (SHIRLEY, MAJU)]
+        self.assertTrue(self.chamar("fresha_salao_aberto")[1]["aberto"])
+        self.assertFalse(self.chamar("fresha_salao_aberto", False)[1]["aberto"])
+
+    def test_so_o_salao_ve_o_argumento_profissional(self):
+        campos = lambda salao: {f["name"]: f["inputSchema"]["properties"] for f in mcp._ferramentas(salao)}
+        self.assertIs(mcp._ferramentas(False), mcp.TOOLS)
+        self.assertNotIn("profissional", json.dumps(campos(False)["fresha_agendar"]))
+        self.assertEqual(campos(True)["fresha_agendar"]["profissional"]["enum"], ["shirley", "maju", "ana"])
+
+    def test_o_cabecalho_decide_e_o_argumento_nao(self):
+        def pedir(cabecalho):
+            req = mock.MagicMock()
+            req.headers = {"x-api-key": "k", **({"x-deskcomm-agenda": cabecalho} if cabecalho else {})}
+            corpo = {"id": 1, "method": "tools/call", "params": {"name": "fresha_ver_horarios_livres", "arguments": {
+                "data_inicio": self.DIA, "dias": 1, "niveis_preco_ids": [FINAL], "salao": True}}}
+
+            async def corpo_json():
+                return corpo
+
+            req.json = corpo_json
+            with mock.patch.dict(os.environ, {"API_KEY": "k"}):
+                return json.loads(asyncio.run(mcp.mcp_endpoint(req)).body)["result"]["structuredContent"]["profissional_id"]
+
+        self.assertEqual((pedir(None), pedir("shirley"), pedir("salao")), (SHIRLEY, SHIRLEY, ANA_P))
+
+
+class LembretePorNumero(Base):
+    DIA = "2026-12-24"
+
+    def setUp(self):
+        super().setUp()
+        self.eventos = [
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:30", cliente=ANA, aid="s1"),
+            ag(f"{self.DIA}T12:00", f"{self.DIA}T13:00", "Penteado", cliente=ANA, aid="p1", prof=ANA_P),
+            {**ag(f"{self.DIA}T14:00", f"{self.DIA}T15:30", cliente=BIA, aid="m1", prof=MAJU), "customerPhone": "+55 67 97777-6666"},
+        ]
+        self.eventos[0]["customerPhone"] = self.eventos[1]["customerPhone"] = "+55 67 91111-2222"
+
+    def ligar(self):
+        p = mock.patch.dict(os.environ, {"LEMBRETES_DO_SALAO": "ligado"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_uma_data_liga_so_aquele_dia(self):
+        with mock.patch.dict(os.environ, {"LEMBRETES_DO_SALAO": self.DIA}):
+            self.assertIn("salao", [l["numero"] for l in mcp.a_confirmar(self.DIA)])
+            self.assertFalse(mcp.lembra_o_salao("2020-01-01"))
+
+    def test_desligado_so_a_shirley(self):
+        linhas = mcp.a_confirmar(self.DIA)
+        self.assertEqual([(l["numero"], [a["agendamento_id"] for a in l["agendamentos"]]) for l in linhas], [("shirley", ["s1"])])
+
+    def test_ligado_quem_tem_shirley_fala_so_com_o_numero_dela(self):
+        self.ligar()
+        self.assertEqual(
+            [(l["numero"], [(a["agendamento_id"], a["profissional"]) for a in l["agendamentos"]]) for l in mcp.a_confirmar(self.DIA)],
+            [("shirley", [("s1", "Shirley"), ("p1", "Ana")]), ("salao", [("m1", "Maju")])],
+        )
+
+    def test_o_sim_vale_para_todas_so_quando_o_lembrete_cita_todas(self):
+        confirmar = lambda aid: mcp._call_tool("fresha_confirmar_ou_cancelar", {"agendamento_id": aid, "acao": "confirmado"}, FONE_ANA)[1]
+        self.assertEqual(confirmar("s1")["agendamento_ids"], ["s1"])
+        self.recusa("equipe", confirmar, "p1")
+        self.ligar()
+        self.assertEqual(confirmar("s1")["agendamento_ids"], ["s1", "p1"])
+        self.assertEqual(confirmar("p1")["agendamento_ids"], ["s1", "p1"])
 
 
 if __name__ == "__main__":

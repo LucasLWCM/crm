@@ -1,6 +1,6 @@
 /**
  * GET/POST /api/v1/cron/confirmacao-de-horario — pede a confirmação de presença de quem tem horário com
- * a Shirley e cancela quem ficou em silêncio. A régua está em `lib/fresha/confirmacao-de-horario.ts`.
+ * a Shirley, a Maju ou a Ana, cada uma pelo WhatsApp certo, e cancela quem ficou em silêncio. A régua está em `lib/fresha/confirmacao-de-horario.ts`.
  *
  * De minuto em minuto: a rodada dura até 50 s e espera, dentro dela, o intervalo sorteado entre uma
  * mensagem e outra. Só age com `LEMBRETE_DE_HORARIO=ligado`: sem isso, nenhuma cliente recebe nada.
@@ -15,6 +15,7 @@ import { autorizaCron } from "@/lib/auth/cron-auth";
 import { env } from "@/lib/env";
 import { rodarConfirmacoes } from "@/lib/fresha/confirmacao-de-horario";
 import { portasReais } from "@/lib/fresha/confirmacao-de-horario-portas";
+import { canaisDeAtendimento } from "@/lib/fresha/numero-do-salao";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
 import { logger } from "@/lib/logger";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
@@ -37,7 +38,15 @@ async function handle(req: NextRequest): Promise<Response> {
   if (!organizationId || (await idsDeOrgsParadas(admin)).includes(organizationId)) return ok(NADA, { requestId });
 
   try {
-    const feito = await rodarConfirmacoes(portasReais(admin as never, organizationId));
+    // Um WhatsApp não espera o outro: o intervalo entre mensagens é de cada número.
+    const numeros = [...new Set((await canaisDeAtendimento(admin as never, organizationId)).map((c) => c.numero))];
+    const rodadas = await Promise.allSettled(
+      numeros.map((n) => rodarConfirmacoes(portasReais(admin as never, organizationId, n))),
+    );
+    const feito = { ...NADA };
+    for (const r of rodadas) {
+      if (r.status === "fulfilled") for (const k of Object.keys(feito) as (keyof typeof feito)[]) feito[k] += r.value[k];
+    }
     if (Object.values(feito).some((n) => n > 0)) {
       await audit({
         action: "agenda.confirmacao_de_horario_run",
@@ -48,6 +57,8 @@ async function handle(req: NextRequest): Promise<Response> {
         metadata: { ...feito },
       });
     }
+    const falhou = rodadas.find((r) => r.status === "rejected");
+    if (falhou) throw falhou.reason;
     return ok(feito, { requestId });
   } catch (err) {
     logger.error("[confirmacao-de-horario] rodada interrompida", {

@@ -1,8 +1,10 @@
 """
-Regras da agenda da Shirley (analise/padrao_agenda_shirley.md), sem rede.
+Regras de horário do salão, sem rede: a Shirley (analise/padrao_agenda_shirley.md), que atende em
+paralelo com a equipe, e quem atende uma cliente por vez (Maju e Ana).
 
-Uma única função decide se um horário vale: recusa_do_horario(). A consulta de vagas, o
-agendamento e a remarcação usam a mesma, então a IA nunca consegue marcar o que não seria oferecido.
+Uma única função por agenda decide se um horário vale: recusa_do_horario() e recusa_uma_por_vez().
+A consulta de vagas, o agendamento e a remarcação usam a mesma, então a IA nunca consegue marcar o
+que não seria oferecido.
 """
 
 from __future__ import annotations
@@ -137,6 +139,48 @@ def recusa_do_horario(
         if _seguidos(inicio, [quando for _, quando in da_shirley]) > MAX_SEGUIDOS:
             return f"A Shirley já tem {MAX_SEGUIDOS} atendimentos seguidos; o próximo começa 1 hora depois do último deles."
     return None
+
+
+def recusa_uma_por_vez(
+    dia: date,
+    hora: str,
+    servicos: list[tuple[str, int]],
+    eventos: list[dict],
+    agora: datetime,
+    cliente_id: Optional[str] = None,
+    da_equipe: bool = False,
+) -> Optional[str]:
+    """Maju e Ana: a próxima cliente só entra quando a anterior termina.
+
+    Serviços juntos começam no mesmo horário e ocupam o tempo do mais longo. Não há almoço fixo:
+    fecha o que estiver bloqueado na agenda dela. da_equipe só dispensa o limite do expediente.
+    """
+    if dia.weekday() in (0, 6):
+        return "O salão atende de terça a sábado."
+    inicio = datetime.fromisoformat(f"{dia.isoformat()}T{hora}")
+    if inicio <= agora:
+        return "Esse horário já passou."
+    fim = inicio + timedelta(minutes=max(m for _, m in servicos))
+    if not da_equipe and hora < ABRE:
+        return f"O atendimento começa às {ABRE}."
+    if not da_equipe and fim > datetime.fromisoformat(f"{dia.isoformat()}T{FIM_DO_DIA}"):
+        return "O serviço passaria do fim do dia."
+    for ev in eventos:
+        if not (_dt(ev["start"]) < fim and inicio < _dt(ev["end"])):
+            continue
+        if ev.get("type") == "BLOCK":
+            return "Horário bloqueado na agenda dela."
+        if _dona(ev) != str(cliente_id):
+            return "Horário ocupado."
+    return None
+
+
+def horarios_uma_por_vez(dia: date, servicos: list[tuple[str, int]], eventos: list[dict], agora: datetime) -> dict:
+    """De meia em meia hora, mais o instante em que cada atendimento ou bloqueio do dia termina."""
+    meias = {f"{h:02d}:{m:02d}" for h in range(9, 19) for m in (0, 30)}
+    fins = {str(ev["end"])[11:16] for ev in eventos if str(ev["end"])[:10] == dia.isoformat()}
+    livres = [h for h in sorted(meias | fins) if recusa_uma_por_vez(dia, h, servicos, eventos, agora) is None]
+    return {"manha": [h for h in livres if h < "12:00"], "tarde": [h for h in livres if h >= "12:00"]}
 
 
 def horarios_do_dia(dia: date, servicos: list[tuple[str, int]], eventos: list[dict], agora: datetime) -> dict:

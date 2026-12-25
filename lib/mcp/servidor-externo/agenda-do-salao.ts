@@ -12,6 +12,9 @@ export const ENDPOINT_DA_AGENDA = "http://fresha-api:8000/mcp";
 /** Horas escritas pela equipe na conversa (`lib/fresha/horas-da-equipe.ts`). Só vai para a agenda. */
 export const CABECALHO_HORAS_DA_EQUIPE = "X-Deskcomm-Horas-Da-Equipe";
 
+/** `salao` no WhatsApp do salão (`lib/fresha/numero-do-salao.ts`). Ausente = só a agenda da Shirley. */
+export const CABECALHO_AGENDA = "X-Deskcomm-Agenda";
+
 export function ehAgendaDoSalao(endereco: string): boolean {
   return endereco.trim() === ENDPOINT_DA_AGENDA;
 }

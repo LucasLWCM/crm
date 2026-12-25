@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import type { NumeroDeAtendimento } from "./numero-do-salao";
+
 /**
  * CONFIRMAÇÃO DE HORÁRIO — a régua, sem banco e sem rede.
  *
@@ -7,9 +9,15 @@ import { createHash } from "node:crypto";
  *   véspera, a partir das 8h  → aviso de cancelamento a quem ficou em silêncio;
  *   véspera, ao meio-dia      → cancela e avisa a cliente e a equipe.
  *
+ * Exceção (`diaNaVespera`, da chave LEMBRETE_NA_VESPERA): o dia que perdeu o prazo normal recebe um
+ * lembrete só, na véspera, e quem não responder até as 8h do próprio dia tem o horário cancelado.
+ *
  * A rotina só age sobre SILÊNCIO comprovado. Quem confirmou não recebe mais nada, e qualquer dúvida
  * (respondeu sem confirmar, a equipe assumiu, o aviso não chegou, o WhatsApp caiu) vai para a equipe:
  * cancelar o horário de quem respondeu é pior do que deixar um horário sem confirmação.
+ *
+ * Cada WhatsApp roda a sua: o da Shirley fala com quem tem horário com ela, e o do salão, com quem só tem
+ * com a Maju ou a Ana. Uma cliente recebe um lembrete por dia, que cita todos os horários dela.
  *
  * Quem marca como confirmada é a Ravena, pela agenda, ou a equipe, na própria Fresha. A agenda é relida
  * imediatamente antes de cada mensagem e de cada cancelamento.
@@ -27,6 +35,10 @@ const JANELA = {
   // Até as 10h: avisada depois disso, ela teria menos de duas horas para responder.
   aviso: { de: 8 * 60, ate: 10 * 60 },
   cancelamento: { de: 12 * 60, ate: 22 * 60 },
+  // A exceção: lembrete a qualquer hora da véspera e cancelamento só na primeira hora do dia,
+  // antes de o salão abrir. Depois disso ela pode já estar a caminho.
+  lembreteNaVespera: { de: 8 * 60, ate: 20 * 60 },
+  cancelamentoNoDia: { de: 8 * 60, ate: 9 * 60 },
 };
 
 export interface AgendamentoDaLinha {
@@ -36,6 +48,8 @@ export interface AgendamentoDaLinha {
   /** HH:MM */
   hora: string;
   status: string;
+  /** "Shirley", "Maju" ou "Ana". Ausente = Shirley. */
+  profissional?: string;
 }
 /** Uma cliente (um telefone) num dia: `GET /a-confirmar` da fresha_api. */
 export interface LinhaDaAgenda {
@@ -43,6 +57,8 @@ export interface LinhaDaAgenda {
   telefone: string | null;
   /** Cadastro da Fresha sem telefone, mas ligado a um contato do CRM. */
   contact_id?: string | null;
+  /** Por qual WhatsApp falar com ela. Ausente = o da Shirley. */
+  numero?: NumeroDeAtendimento;
   agendamentos: AgendamentoDaLinha[];
 }
 
@@ -85,6 +101,9 @@ export interface Sinais {
 }
 
 export interface Portas {
+  numero: NumeroDeAtendimento;
+  /** O dia (AAAA-MM-DD) lembrado só na véspera. `null` = nenhum. */
+  diaNaVespera: string | null;
   agora(): Date;
   esperar(ms: number): Promise<void>;
   canalPronto(): Promise<boolean>;
@@ -131,6 +150,9 @@ function noSalao(instante: Date): { dia: string; minutos: number } {
 /** O meio-dia do salão no mesmo dia: até lá ela pode responder ao aviso. */
 const meioDiaDe = (em: Date) =>
   new Date(em.getTime() - (em.getTime() % MINUTO) + (JANELA.cancelamento.de - noSalao(em).minutos) * MINUTO);
+/** As 8h do dia seguinte: o prazo de quem foi lembrada só na véspera. */
+const oitoDeAmanha = (em: Date) =>
+  new Date(meioDiaDe(em).getTime() + (24 * 60 - JANELA.cancelamento.de + JANELA.cancelamentoNoDia.de) * MINUTO);
 const maisDias = (dia: string, n: number) =>
   new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 
@@ -148,19 +170,21 @@ export function semConfirmar(linha: LinhaDaAgenda): AgendamentoDaLinha[] {
 
 const falada = (hora: string) => hora.replace(/^0/, "").replace(":00", "h").replace(":", "h");
 
-/** "às 10h" ou, com mais de uma pessoa, "às 10h (Ana) e 10h30 (Bia)". */
+/** "às 10h"; com mais de uma pessoa, "às 10h (Ana) e 10h30 (Bia)"; com duas profissionais, "às 10h e 14h". */
 function horarios(pendentes: AgendamentoDaLinha[]): string {
   const pessoas = new Map<string, AgendamentoDaLinha>();
   for (const a of pendentes) {
-    const atual = pessoas.get(a.cliente_id);
-    if (!atual || a.hora < atual.hora) pessoas.set(a.cliente_id, a);
+    const chave = `${a.cliente_id}|${a.profissional ?? "Shirley"}`;
+    const atual = pessoas.get(chave);
+    if (!atual || a.hora < atual.hora) pessoas.set(chave, a);
   }
   const lista = [...pessoas.values()].sort((a, b) => a.hora.localeCompare(b.hora));
-  const partes = lista.map((a) => falada(a.hora) + (lista.length > 1 && a.nome ? ` (${a.nome})` : ""));
+  const varias = new Set(lista.map((a) => a.cliente_id)).size > 1;
+  const partes = [...new Set(lista.map((a) => falada(a.hora) + (varias && a.nome ? ` (${a.nome})` : "")))];
   return `às ${partes.length > 1 ? `${partes.slice(0, -1).join(", ")} e ${partes.at(-1)}` : partes[0]}`;
 }
 
-export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDaLinha[], semente: string): string {
+export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDaLinha[], semente: string, naVespera = false): string {
   const umaSo = new Set(pendentes.map((a) => a.cliente_id)).size === 1;
   const nome = umaSo && pendentes[0]!.nome ? `, ${pendentes[0]!.nome}` : "";
   const semana = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" }).format(new Date(`${dia}T12:00:00Z`));
@@ -171,10 +195,13 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
     sorteio(`${semente}:${tipo}`, 3)
   ]!;
   if (tipo === "lembrete") {
+    const comQuem = pendentes.every((a) => (a.profissional ?? "Shirley") === "Shirley") ? "com a Shirley" : "no Atemporal Salon";
     return [
       ola,
-      `Passando para confirmar o seu horário com a Shirley: ${quando}. Posso confirmar?`,
-      "Sem a sua confirmação, o horário será cancelado.",
+      `Passando para confirmar o seu horário ${naVespera ? "de amanhã " : ""}${comQuem}: ${quando}. Posso confirmar?`,
+      naVespera
+        ? "Caso não tenhamos a sua resposta até amanhã, às 8h, o seu horário será cancelado e a vaga passará para a lista de espera."
+        : "Sem a sua confirmação, o horário será cancelado.",
       "E se acontecer algum imprevisto, me avisa por aqui, por gentileza, para conseguirmos passar a vaga para outra pessoa 🌷",
     ].join("\n\n");
   }
@@ -188,7 +215,7 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
   }
   return [
     ola,
-    `Como não recebi a sua confirmação, o horário de amanhã, ${quando}, foi cancelado.`,
+    `Como não recebi a sua confirmação, o horário de ${naVespera ? "hoje" : "amanhã"}, ${quando}, foi cancelado.`,
     "Se quiser reagendar para outro momento, é só me mandar uma mensagem por aqui que eu vejo um horário disponível para você 🌷",
   ].join("\n\n");
 }
@@ -207,8 +234,16 @@ const MOTIVOS: Record<string, string> = {
 
 type Passo = TipoDeEnvio | "expirar";
 
-function passoDe(l: Pendencia, agora: Date): Passo | null {
+function passoDe(l: Pendencia, agora: Date, diaNaVespera: string | null): Passo | null {
   const { dia: hoje, minutos } = noSalao(agora);
+  if (l.dia === diaNaVespera && l.status === "a_lembrar") {
+    if (hoje >= l.dia || minutos >= JANELA.lembreteNaVespera.ate) return "expirar";
+    return minutos >= JANELA.lembreteNaVespera.de ? "lembrete" : null;
+  }
+  if (l.dia === diaNaVespera && l.status === "avisada") {
+    if (hoje > l.dia || (hoje === l.dia && minutos >= JANELA.cancelamentoNoDia.ate)) return "expirar";
+    return l.prazo_em && agora.getTime() >= Date.parse(l.prazo_em) ? "cancelamento" : null;
+  }
   if (l.status === "a_lembrar") {
     const previsto = maisDias(l.dia, -2);
     if (hoje > previsto || minutos >= JANELA.lembrete.ate) return "expirar";
@@ -231,22 +266,29 @@ function passoDe(l: Pendencia, agora: Date): Passo | null {
 /** De 5 s a 5 min depois da hora cheia: ninguém começa a escrever às 17:00:00 todo dia. */
 const atrasoDoDia = (hoje: string) => (5 + sorteio(hoje, 295)) * 1000;
 
-/** Quando a próxima mensagem pode sair: de 30 s a 2 min depois da anterior, sorteado por mensagem. */
-async function liberadoEm(p: Portas, agora: Date): Promise<number> {
+/** Quando a próxima mensagem pode sair: depois da anterior, com um intervalo sorteado por mensagem. */
+async function liberadoEm(p: Portas, agora: Date, [minimo, folga]: [number, number]): Promise<number> {
   const { dia, minutos } = noSalao(agora);
   const horaCheia = agora.getTime() - (agora.getTime() % MINUTO) - (minutos % 60) * MINUTO;
   const comeco = [JANELA.lembrete.de, JANELA.aviso.de].includes(minutos - (minutos % 60)) ? horaCheia + atrasoDoDia(dia) : 0;
   const ultimo = await p.ultimoEnvio();
-  const vao = ultimo ? ultimo.em.getTime() + (30 + sorteio(`${ultimo.id}:${ultimo.em.getTime()}`, 90)) * 1000 : 0;
+  const vao = ultimo ? ultimo.em.getTime() + (minimo + sorteio(`${ultimo.id}:${ultimo.em.getTime()}`, folga)) * 1000 : 0;
   return Math.max(comeco, vao);
 }
 
 async function planejar(p: Portas): Promise<void> {
   const { dia: hoje, minutos } = noSalao(p.agora());
-  if (minutos < JANELA.lembrete.de || minutos >= JANELA.lembrete.ate) return;
-  const dia = maisDias(hoje, 2);
+  const amanha = maisDias(hoje, 1);
+  if (p.diaNaVespera === amanha && minutos >= JANELA.lembreteNaVespera.de && minutos < JANELA.lembreteNaVespera.ate) {
+    await planejarDia(p, amanha);
+  }
+  if (minutos >= JANELA.lembrete.de && minutos < JANELA.lembrete.ate) await planejarDia(p, maisDias(hoje, 2));
+}
+
+async function planejarDia(p: Portas, dia: string): Promise<void> {
   if (await p.diaPlanejado(dia)) return;
   const novas = (await p.agendaDoDia(dia))
+    .filter((linha) => (linha.numero ?? "shirley") === p.numero)
     .map((linha) => ({ linha, pendentes: semConfirmar(linha) }))
     .filter(({ pendentes }) => pendentes.length > 0)
     .map(({ linha, pendentes }) => ({
@@ -310,14 +352,15 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
     const vez = (await p.abertas())
       .filter((l) => !adiadas.has(l.id))
       .sort((a, b) => `${a.dia}${a.hora}${a.id}`.localeCompare(`${b.dia}${b.hora}${b.id}`))
-      .map((l) => ({ l, passo: passoDe(l, agora) }))
+      .map((l) => ({ l, passo: passoDe(l, agora, p.diaNaVespera) }))
       .find((x) => x.passo !== null);
     if (!vez) return feito;
     const { l } = vez;
     const passo = vez.passo!;
+    const naVespera = l.dia === p.diaNaVespera;
 
     if (passo !== "expirar") {
-      const falta = (await liberadoEm(p, agora)) - agora.getTime();
+      const falta = (await liberadoEm(p, agora, naVespera && passo === "lembrete" ? [60, 180] : [30, 90])) - agora.getTime();
       if (agora.getTime() + Math.max(0, falta) - inicio > ORCAMENTO_DA_RODADA_MS) return feito;
       if (falta > 0) {
         await p.esperar(falta);
@@ -366,7 +409,16 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
     const em = p.agora();
     const carimbo = { ultimo_envio_em: em.toISOString() };
     const mudanca: Partial<Pendencia> =
-      passo === "lembrete" ? { ...carimbo, status: "lembrada", lembrete_em: em.toISOString() }
+      passo === "lembrete" && naVespera ?
+        {
+          ...carimbo,
+          // Lembrete e aviso são a mesma mensagem.
+          status: "avisada",
+          lembrete_em: em.toISOString(),
+          aviso_em: em.toISOString(),
+          prazo_em: oitoDeAmanha(em).toISOString(),
+        }
+      : passo === "lembrete" ? { ...carimbo, status: "lembrada", lembrete_em: em.toISOString() }
       : passo === "aviso" ?
         {
           ...carimbo,
@@ -397,7 +449,7 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
       );
     }
 
-    const r = await p.enviar(atual, linha, passo as TipoDeEnvio, textoDe(passo as TipoDeEnvio, l.dia, pendentes, l.id));
+    const r = await p.enviar(atual, linha, passo as TipoDeEnvio, textoDe(passo as TipoDeEnvio, l.dia, pendentes, l.id, naVespera));
     if (passo === "cancelamento") continue;
     if (!r.ok) await passarParaEquipe(atual, r.motivo);
     else if (passo === "lembrete") feito.lembretes++;
