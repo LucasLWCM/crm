@@ -853,5 +853,53 @@ class Visitas(unittest.TestCase):
         self.assertEqual((r[0]["cliente"], r[0]["preco_centavos"]), ("contato:abc", 0))
 
 
+class ConfirmacaoDeHorario(Base):
+    DIA = "2026-12-24"
+
+    def test_uma_linha_por_telefone_com_cada_pessoa_e_so_da_shirley(self):
+        self.eventos = [
+            ag(f"{self.DIA}T10:30", f"{self.DIA}T11:30", cliente=BIA, aid="2"),
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1"),
+            ag(f"{self.DIA}T09:00", f"{self.DIA}T10:00", cliente="300", aid="3", prof="999"),
+        ]
+        linhas = mcp.a_confirmar(self.DIA)
+        self.assertEqual(len(linhas), 1)
+        self.assertEqual(linhas[0]["cliente"], "556788887777")
+        self.assertEqual(
+            [(a["agendamento_id"], a["cliente_id"], a["nome"], a["hora"], a["status"]) for a in linhas[0]["agendamentos"]],
+            [("1", ANA, "Nome", "10:00", "UNCONFIRMED"), ("2", BIA, "Nome", "10:30", "UNCONFIRMED")],
+        )
+
+    def test_a_rota_que_o_crm_chama_devolve_a_mesma_lista(self):
+        self.eventos = [ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1")]
+        from fresha_api import server
+
+        self.assertEqual(server.listar_a_confirmar(date.fromisoformat(self.DIA)), mcp.a_confirmar(self.DIA))
+
+    def test_sem_telefone_usa_a_conversa_guardada_ou_diz_que_falta(self):
+        semfone = [{**ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=c, aid=c), "customerPhone": None} for c in (ANA, BIA)]
+        self.eventos = semfone
+        mcp._guardar_sem_telefone("contato:abc", {"cliente_id": ANA, "nome": "Ana"})
+        self.assertEqual({l["cliente"] for l in mcp.a_confirmar(self.DIA)}, {"contato:abc", f"sem_telefone:{BIA}"})
+
+    def test_o_sim_da_cliente_confirma_tudo_o_que_ela_tem_no_dia(self):
+        self.eventos = [
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1"),
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:30", "Tratamento", cliente=ANA, aid="2"),
+            ag("2026-12-29T10:00", "2026-12-29T11:00", cliente=ANA, aid="3"),
+            ag(f"{self.DIA}T14:00", f"{self.DIA}T15:00", cliente=BIA, aid="4"),
+        ]
+        mcp._call_tool("fresha_confirmar_ou_cancelar", {"agendamento_id": "1", "acao": "confirmado"}, FONE_ANA)
+        self.assertEqual(sorted(c.args for c in self.f.set_status.call_args_list), [("1", "confirmado"), ("2", "confirmado")])
+
+    def test_cancelar_continua_so_no_que_foi_pedido(self):
+        self.eventos = [
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1"),
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:30", "Tratamento", cliente=ANA, aid="2"),
+        ]
+        mcp._call_tool("fresha_confirmar_ou_cancelar", {"agendamento_id": "1", "acao": "cancelar"}, FONE_ANA)
+        self.f.cancel.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

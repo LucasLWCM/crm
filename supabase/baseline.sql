@@ -107299,3 +107299,43 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+
+-- ── 9788: confirmação de horário (lembrete, aviso e cancelamento por silêncio) ──
+
+create table if not exists public.confirmacoes_de_horario (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  dia date not null,
+  cliente text not null,
+  hora text not null,
+  status text not null default 'a_lembrar'
+    check (status in ('a_lembrar', 'lembrada', 'avisada', 'cancelando', 'confirmada', 'cancelada', 'sem_efeito', 'equipe')),
+  motivo text,
+  contact_id uuid references public.contacts(id) on delete set null,
+  conversation_id uuid references public.conversations(id) on delete set null,
+  lembrete_em timestamptz,
+  aviso_em timestamptz,
+  prazo_em timestamptz,
+  ultimo_envio_em timestamptz,
+  mudou_em timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (organization_id, dia, cliente)
+);
+
+create index if not exists idx_confirmacoes_de_horario_abertas
+  on public.confirmacoes_de_horario (organization_id, dia)
+  where status in ('a_lembrar', 'lembrada', 'avisada', 'cancelando');
+create index if not exists idx_confirmacoes_de_horario_ultimo_envio
+  on public.confirmacoes_de_horario (organization_id, ultimo_envio_em desc)
+  where ultimo_envio_em is not null;
+
+alter table public.confirmacoes_de_horario enable row level security;
+
+drop policy if exists confirmacoes_de_horario_select on public.confirmacoes_de_horario;
+create policy confirmacoes_de_horario_select on public.confirmacoes_de_horario
+  for select to authenticated using (organization_id in (select public.fn_user_org_ids()));
+
+revoke all on public.confirmacoes_de_horario from public, anon, authenticated;
+grant select on public.confirmacoes_de_horario to authenticated;
+grant select, insert, update, delete on public.confirmacoes_de_horario to service_role;

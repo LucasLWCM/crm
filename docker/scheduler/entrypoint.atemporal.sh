@@ -88,6 +88,7 @@ CRONS="
 15 4 * * *|60|api/v1/cron/sync-model-catalog
 0 8 * * *|60|api/v1/cron/fresha-sync
 7-59/15 * * * *|120|api/v1/cron/fresha-funil
+* * * * *|75|api/v1/cron/confirmacao-de-horario
 40 4 * * *|120|api/v1/cron/data-retention
 20 5 * * *|120|api/v1/cron/media-retention
 "

@@ -644,6 +644,8 @@ export const AUDIT_ACTIONS = [
   "conversation.returned_to_routing_queue",
   "conversation.routing_return_run",
   "lead.stage_synced_from_fresha",
+  // Lembrete, aviso e cancelamento de horário por silêncio: uma linha por rodada com efeito, só contagens.
+  "agenda.confirmacao_de_horario_run",
   "conversation.note_added",
   "conversation.note_deleted",
   // Rascunho sugerido por integração (issue #1611): quem criou o texto que a

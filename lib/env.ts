@@ -747,6 +747,8 @@ const schema = z.object({
   FRESHA_API_BASE_URL: z.string().optional().default(""),
   FRESHA_API_KEY: z.string().optional().default(""),
   FRESHA_SYNC_ORG_ID: z.string().optional().default(""),
+  /** `ligado` = o cron `confirmacao-de-horario` escreve para as clientes e cancela por silêncio. */
+  LEMBRETE_DE_HORARIO: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

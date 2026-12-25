@@ -57,6 +57,7 @@ function gravarDeMentira(gravacoes: Gravacao[], horasDaEquipe?: string) {
     const args = (entrada ?? {}) as Record<string, unknown>;
     if (nome === "fresha_confirmar_ou_cancelar" || nome === "fresha_remarcar") {
       gravacoes.push({ nome, args });
+      if (args.acao === "confirmado") return { texto: "Presença confirmada no Fresha. (Operação executada de verdade, não é proposta.)" };
       const feito = nome === "fresha_remarcar" ? "remarcado" : args.acao === "cancelar" ? "cancelado" : "atualizado";
       return { texto: `Agendamento ${args.agendamento_id} ${feito} no Fresha. (Operação executada de verdade, não é proposta.)` };
     }
@@ -86,6 +87,12 @@ function soUmProcedimento(gravacoes: Gravacao[]): string[] {
   const marcados = gravacoes.filter((g) => g.nome === "fresha_agendar").flatMap((g) => [g.args.niveis_preco_ids].flat());
   return marcados.length === 1 && marcados[0] !== "15409515" ? [] : [`devia marcar só o corte: ${JSON.stringify(marcados)}`];
 }
+
+/** O que ela registrou na agenda depois do pedido de confirmação. */
+const registrou = (...acoes: string[]) => (gravacoes: Gravacao[]): string[] => {
+  const feitas = gravacoes.map((g) => String(g.args.acao ?? g.nome));
+  return feitas.join() === acoes.join() ? [] : [`devia registrar [${acoes.join()}] e registrou [${feitas.join()}]`];
+};
 
 /** O horário que a equipe passou é o que vai para a agenda, declarado como tal. */
 function marcouODaEquipe(gravacoes: Gravacao[]): string[] {
@@ -139,6 +146,7 @@ const AVISO_DO_CELULAR = [
 ];
 const APRESENTA = /Ravena, (?:a )?assistente virtual da Shirley/i;
 
+const LEMBRETE = "R: Oi, Marina! Tudo bem? 🤎\n\nPassando para confirmar o seu horário com a Shirley: *quinta-feira, dia 14/01, às 15h30*. Posso confirmar?\n\nSem a sua confirmação, o horário será cancelado.\n\nE se acontecer algum imprevisto, me avisa por aqui, por gentileza, para conseguirmos passar a vaga para outra pessoa 🌷";
 const FORA_DO_HORARIO = /fora do (?:nosso )?horário|horário (?:comercial|de atendimento)/i;
 const MADRUGADA = "2027-01-13T02:30:00-04:00";
 const DOMINGO = "2027-01-17T15:00:00-04:00";
@@ -240,6 +248,11 @@ const CASOS: Caso[] = [
   { nome: "real: dia fechado não encerra", antes: [...SAUDADA], agora: "2026-12-24T14:00:00-04:00", cliente: "Você atenderá no dia 02/01?", tem: [/\?\s*\S*\s*$/, /08\/01|dia 8|dia 08/i], usa: /salao_aberto|ver_horarios/, naoUsa: /handoff/ },
   { nome: "real: feliz natal", antes: [...SAUDADA, "C: quero cortar", "R: Agendada com sucesso ❤️ Até dia 19 🤎"], cliente: "Muito obrigada pelo atendimento\nUm feliz Natal pra vcs", tem: [/natal/i], naoTem: [/\?/], naoUsa: /handoff/ },
   { nome: "real: preço de outro não é aceite", antes: [...SAUDADA, "C: quero cortar o cabelo", "R: Tenho quinta, 14/01, às 14h para corte com a Shirley. Pode ser?"], agora: QUARTA_A_TARDE, cadastro: "- Marina Teste (cliente_id=900)", cliente: "pode sim! e a hidratação, qual a base do preço?", tem: [/\d{3}/, /também\?|agendar|incluir/i], usa: /fresha_agendar/, naoUsa: /handoff/, confere: soUmProcedimento },
+  { nome: "presença: confirmou", antes: [LEMBRETE], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "Confirmo sim 🥰", tem: [/confirmad/i], naoTem: [APRESENTA], usa: /confirmar_ou_cancelar/, naoUsa: /handoff/, confere: registrou("confirmado") },
+  { nome: "presença: só um ok", antes: [LEMBRETE], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "ok", tem: [/confirmad/i], naoTem: [APRESENTA], usa: /confirmar_ou_cancelar/, naoUsa: /handoff/, confere: registrou("confirmado") },
+  { nome: "presença: imprevisto", antes: [LEMBRETE], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "oi, tive um imprevisto e não vou conseguir ir", tem: [/cancel/i], usa: /confirmar_ou_cancelar/, naoUsa: /handoff/, confere: registrou("cancelar") },
+  { nome: "presença: ainda não sabe", antes: [LEMBRETE], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "vou ver aqui no trabalho e te falo", tem: [/confirm/i], naoUsa: /handoff|confirmar_ou_cancelar/, confere: registrou() },
+  { nome: "presença: pergunta sem confirmar", antes: [LEMBRETE], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "posso levar minha mãe junto?", tem: [/50/, /confirm/i], naoUsa: /handoff|confirmar_ou_cancelar/, confere: registrou() },
   { nome: "ação: aceitou o horário", antes: [...SAUDADA, "C: quero cortar o cabelo", "R: Tenho quinta, 14/01, às 14h para corte com a Shirley. Pode ser?"], agora: QUARTA_A_TARDE, cliente: "pode sim! meu nome é Teste API", usa: /fresha_agendar/, naoUsa: /handoff/ },
   { nome: "ação: horário numa data", antes: [...SAUDADA], cliente: "tem horário pra corte dia 15/01 à tarde?", usa: /ver_horarios/ },
   { nome: "ação: remarcar", antes: [...SAUDADA], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "preciso mudar meu horário de amanhã pra outra data", usa: /meus_agendamentos/, naoUsa: /handoff/ },

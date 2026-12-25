@@ -1,0 +1,368 @@
+import { createHash } from "node:crypto";
+
+/**
+ * CONFIRMAÇÃO DE HORÁRIO — a régua, sem banco e sem rede.
+ *
+ *   dois dias antes, 17h      → lembrete a quem ainda não está confirmada na agenda da Fresha;
+ *   véspera, a partir das 8h  → aviso de cancelamento a quem ficou em silêncio;
+ *   12 horas depois do aviso  → cancela e avisa a cliente e a equipe.
+ *
+ * A rotina só age sobre SILÊNCIO comprovado. Quem confirmou não recebe mais nada, e qualquer dúvida
+ * (respondeu sem confirmar, a equipe assumiu, o aviso não chegou, o WhatsApp caiu) vai para a equipe:
+ * cancelar o horário de quem respondeu é pior do que deixar um horário sem confirmação.
+ *
+ * Quem marca como confirmada é a Ravena, pela agenda, ou a equipe, na própria Fresha. A agenda é relida
+ * imediatamente antes de cada mensagem e de cada cancelamento.
+ */
+export const FUSO_DO_SALAO = "America/Campo_Grande";
+const MINUTO = 60_000;
+const DIA_MS = 24 * 60 * MINUTO;
+const PRAZO_DO_AVISO_MS = 12 * 60 * MINUTO;
+/** Tempo para a Ravena ler a resposta que acabou de chegar e registrar na agenda. */
+const ESPERA_A_RAVENA_MS = 10 * MINUTO;
+const ORCAMENTO_DA_RODADA_MS = 50_000;
+
+/** Minutos do dia, na hora do salão. O fim é o limite para recuperar atraso, não a hora prevista. */
+const JANELA = {
+  lembrete: { de: 17 * 60, ate: 20 * 60 },
+  aviso: { de: 8 * 60, ate: 11 * 60 },
+  cancelamento: { ate: 22 * 60 },
+};
+
+export interface AgendamentoDaLinha {
+  agendamento_id: string;
+  cliente_id: string;
+  nome: string;
+  /** HH:MM */
+  hora: string;
+  status: string;
+}
+/** Uma cliente (um telefone) num dia: `GET /a-confirmar` da fresha_api. */
+export interface LinhaDaAgenda {
+  cliente: string;
+  telefone: string | null;
+  /** Cadastro da Fresha sem telefone, mas ligado a um contato do CRM. */
+  contact_id?: string | null;
+  agendamentos: AgendamentoDaLinha[];
+}
+
+export type StatusDaPendencia =
+  | "a_lembrar"
+  | "lembrada"
+  | "avisada"
+  | "cancelando"
+  | "confirmada"
+  | "cancelada"
+  | "sem_efeito"
+  | "equipe";
+
+export interface Pendencia {
+  id: string;
+  dia: string;
+  cliente: string;
+  hora: string;
+  status: StatusDaPendencia;
+  lembrete_em: string | null;
+  aviso_em: string | null;
+  prazo_em: string | null;
+  ultimo_envio_em: string | null;
+  mudou_em: string;
+  motivo?: string | null;
+  contact_id?: string | null;
+  conversation_id?: string | null;
+}
+
+export type TipoDeEnvio = "lembrete" | "aviso" | "cancelamento";
+
+/** O que aconteceu na conversa depois do lembrete. */
+export interface Sinais {
+  respondeuEm: Date | null;
+  equipeFalou: boolean;
+  /** Chegou mensagem de número que o WhatsApp escondeu: pode ser ela. */
+  semIdentificar: boolean;
+  avisoEntregue: boolean;
+  canalEstavel: boolean;
+}
+
+export interface Portas {
+  agora(): Date;
+  esperar(ms: number): Promise<void>;
+  canalPronto(): Promise<boolean>;
+  agendaDoDia(dia: string): Promise<LinhaDaAgenda[]>;
+  /** O agendamento lido um a um: a lista da Fresha demora de 1 a 3 s para refletir uma mudança. */
+  statusAgora(agendamentoId: string): Promise<string>;
+  diaPlanejado(dia: string): Promise<boolean>;
+  abertas(): Promise<Pendencia[]>;
+  /** Linha que já existe para a mesma cliente e dia não é tocada. */
+  criar(novas: Pick<Pendencia, "dia" | "cliente" | "hora" | "status">[]): Promise<void>;
+  ultimoEnvio(): Promise<{ id: string; em: Date } | null>;
+  /** Só muda se a linha ainda estiver no status lido: `false` = outra rodada chegou antes. */
+  mudar(linha: Pendencia, campos: Partial<Pendencia>): Promise<boolean>;
+  sinais(linha: Pendencia): Promise<Sinais>;
+  enviar(
+    linha: Pendencia,
+    agenda: LinhaDaAgenda,
+    tipo: TipoDeEnvio,
+    texto: string,
+  ): Promise<{ ok: true } | { ok: false; motivo: string }>;
+  cancelar(agendamentoId: string): Promise<boolean>;
+  avisarEquipe(linha: Pendencia, titulo: string, corpo: string): Promise<void>;
+}
+
+export interface ResultadoDaRodada {
+  lembretes: number;
+  avisos: number;
+  cancelados: number;
+  para_equipe: number;
+}
+
+/** Número estável de 0 a `teto - 1`: a mesma chave dá sempre o mesmo, e chaves vizinhas não se parecem. */
+const sorteio = (chave: string, teto: number) =>
+  createHash("sha256").update(chave).digest().readUInt32BE(0) % teto;
+
+function noSalao(instante: Date): { dia: string; minutos: number } {
+  const t = instante.toLocaleString("sv-SE", { timeZone: FUSO_DO_SALAO });
+  return { dia: t.slice(0, 10), minutos: Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16)) };
+}
+const maisDias = (dia: string, n: number) =>
+  new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
+
+/** Quem ainda não confirmou. Um serviço confirmado vale para todos os da mesma pessoa no dia. */
+export function semConfirmar(linha: LinhaDaAgenda): AgendamentoDaLinha[] {
+  const confirmou = new Set(linha.agendamentos.filter((a) => a.status !== "UNCONFIRMED").map((a) => a.cliente_id));
+  return linha.agendamentos.filter((a) => !confirmou.has(a.cliente_id));
+}
+
+const falada = (hora: string) => hora.replace(/^0/, "").replace(":00", "h").replace(":", "h");
+
+/** "às 10h" ou, com mais de uma pessoa, "às 10h (Ana) e 10h30 (Bia)". */
+function horarios(pendentes: AgendamentoDaLinha[]): string {
+  const pessoas = new Map<string, AgendamentoDaLinha>();
+  for (const a of pendentes) {
+    const atual = pessoas.get(a.cliente_id);
+    if (!atual || a.hora < atual.hora) pessoas.set(a.cliente_id, a);
+  }
+  const lista = [...pessoas.values()].sort((a, b) => a.hora.localeCompare(b.hora));
+  const partes = lista.map((a) => falada(a.hora) + (lista.length > 1 && a.nome ? ` (${a.nome})` : ""));
+  return `às ${partes.length > 1 ? `${partes.slice(0, -1).join(", ")} e ${partes.at(-1)}` : partes[0]}`;
+}
+
+export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDaLinha[], semente: string): string {
+  const umaSo = new Set(pendentes.map((a) => a.cliente_id)).size === 1;
+  const nome = umaSo && pendentes[0]!.nome ? `, ${pendentes[0]!.nome}` : "";
+  const semana = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" }).format(new Date(`${dia}T12:00:00Z`));
+  const data = `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+  const quando = `*${semana}, dia ${data}, ${horarios(pendentes)}*`;
+  const ola = [`Oi${nome}! Tudo bem? 🤎`, `Olá${nome}! Tudo bem com você? 🤎`, `Oi${nome}, como você está? 🤎`][
+    sorteio(`${semente}:${tipo}`, 3)
+  ]!;
+  if (tipo === "lembrete") {
+    return [
+      ola,
+      `Passando para confirmar o seu horário com a Shirley: ${quando}. Posso confirmar?`,
+      "Sem a sua confirmação, o horário será cancelado.",
+      "E se acontecer algum imprevisto, me avisa por aqui, por gentileza, para conseguirmos passar a vaga para outra pessoa 🌷",
+    ].join("\n\n");
+  }
+  if (tipo === "aviso") {
+    return [
+      ola,
+      `Ainda não recebi a sua confirmação do horário de amanhã, ${quando}.`,
+      "Se eu não tiver a sua resposta em até 12 horas, ele será cancelado automaticamente.",
+      "Posso confirmar a sua presença?",
+    ].join("\n\n");
+  }
+  return [
+    ola,
+    `Como não recebi a sua confirmação, o horário de amanhã, ${quando}, foi cancelado.`,
+    "Se ainda quiser vir, é só me chamar aqui que eu vejo um horário para você 🌷",
+  ].join("\n\n");
+}
+
+const MOTIVOS: Record<string, string> = {
+  respondeu_sem_confirmar: "Ela respondeu, mas o horário não ficou confirmado na agenda. Leia a conversa e confirme ou cancele.",
+  equipe_falou: "Alguém da equipe falou com ela depois do lembrete, então a rotina parou. Confirme ou cancele na agenda.",
+  sem_identificar: "Chegou mensagem de um número que o WhatsApp não identificou, e pode ser dela. Confira antes de cancelar.",
+  aviso_nao_entregue: "O aviso não chegou ao celular dela. Tente por ligação antes de cancelar.",
+  whatsapp_caiu: "O WhatsApp do salão caiu depois do aviso, e a resposta dela pode ter se perdido. Confira no celular.",
+  sem_telefone: "O cadastro dela na Fresha não tem telefone, então nenhum lembrete saiu.",
+  fora_da_janela: "A rotina não conseguiu agir no horário certo e não mandou mais nada. Fale com ela.",
+  cancelamento_incerto: "O cancelamento na Fresha pode ter ficado pela metade. Confira na agenda.",
+};
+
+type Passo = TipoDeEnvio | "expirar";
+
+function passoDe(l: Pendencia, agora: Date): Passo | null {
+  const { dia: hoje, minutos } = noSalao(agora);
+  if (l.status === "a_lembrar") {
+    const previsto = maisDias(l.dia, -2);
+    if (hoje > previsto || minutos >= JANELA.lembrete.ate) return "expirar";
+    return minutos >= JANELA.lembrete.de ? "lembrete" : null;
+  }
+  const vespera = maisDias(l.dia, -1);
+  if (l.status === "lembrada") {
+    if (hoje < vespera) return null;
+    if (hoje > vespera || minutos >= JANELA.aviso.ate) return "expirar";
+    return minutos >= JANELA.aviso.de ? "aviso" : null;
+  }
+  if (l.status === "avisada") {
+    if (hoje > vespera || minutos >= JANELA.cancelamento.ate) return "expirar";
+    return l.prazo_em && agora.getTime() >= Date.parse(l.prazo_em) ? "cancelamento" : null;
+  }
+  // Rodada que morreu no meio do cancelamento.
+  return l.status === "cancelando" && agora.getTime() - Date.parse(l.mudou_em) > 5 * MINUTO ? "expirar" : null;
+}
+
+/** De 5 s a 5 min depois da hora cheia: ninguém começa a escrever às 17:00:00 todo dia. */
+const atrasoDoDia = (hoje: string) => (5 + sorteio(hoje, 295)) * 1000;
+
+/** Quando a próxima mensagem pode sair: de 30 s a 2 min depois da anterior, sorteado por mensagem. */
+async function liberadoEm(p: Portas, agora: Date): Promise<number> {
+  const { dia, minutos } = noSalao(agora);
+  const horaCheia = agora.getTime() - (agora.getTime() % MINUTO) - (minutos % 60) * MINUTO;
+  const comeco = [JANELA.lembrete.de, JANELA.aviso.de].includes(minutos - (minutos % 60)) ? horaCheia + atrasoDoDia(dia) : 0;
+  const ultimo = await p.ultimoEnvio();
+  const vao = ultimo ? ultimo.em.getTime() + (30 + sorteio(`${ultimo.id}:${ultimo.em.getTime()}`, 90)) * 1000 : 0;
+  return Math.max(comeco, vao);
+}
+
+async function planejar(p: Portas): Promise<void> {
+  const { dia: hoje, minutos } = noSalao(p.agora());
+  if (minutos < JANELA.lembrete.de || minutos >= JANELA.lembrete.ate) return;
+  const dia = maisDias(hoje, 2);
+  if (await p.diaPlanejado(dia)) return;
+  const novas = (await p.agendaDoDia(dia))
+    .map((linha) => ({ linha, pendentes: semConfirmar(linha) }))
+    .filter(({ pendentes }) => pendentes.length > 0)
+    .map(({ linha, pendentes }) => ({
+      dia,
+      cliente: linha.cliente,
+      hora: pendentes[0]!.hora,
+      status: "a_lembrar" as const,
+    }));
+  if (novas.length > 0) await p.criar(novas);
+}
+
+export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
+  const feito: ResultadoDaRodada = { lembretes: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
+  const inicio = p.agora().getTime();
+  await planejar(p);
+
+  const passarParaEquipe = async (l: Pendencia, motivo: string) => {
+    if (!(await p.mudar(l, { status: "equipe", motivo }))) return;
+    feito.para_equipe++;
+    const data = `${l.dia.slice(8, 10)}/${l.dia.slice(5, 7)}`;
+    await p.avisarEquipe(
+      l,
+      `Confirmar o horário de ${data} às ${falada(l.hora)}`,
+      MOTIVOS[motivo] ?? `A mensagem de confirmação não saiu (${motivo}). Fale com ela por outro caminho.`,
+    );
+  };
+
+  /** Adiadas nesta rodada: a próxima, daqui a um minuto, olha de novo. */
+  const adiadas = new Set<string>();
+  for (;;) {
+    const agora = p.agora();
+    const vez = (await p.abertas())
+      .filter((l) => !adiadas.has(l.id))
+      .sort((a, b) => `${a.dia}${a.hora}${a.id}`.localeCompare(`${b.dia}${b.hora}${b.id}`))
+      .map((l) => ({ l, passo: passoDe(l, agora) }))
+      .find((x) => x.passo !== null);
+    if (!vez) return feito;
+    const { l } = vez;
+    const passo = vez.passo!;
+
+    if (passo !== "expirar") {
+      const falta = (await liberadoEm(p, agora)) - agora.getTime();
+      if (agora.getTime() + Math.max(0, falta) - inicio > ORCAMENTO_DA_RODADA_MS) return feito;
+      if (falta > 0) {
+        await p.esperar(falta);
+        // Outra rodada pode ter enviado durante a espera: escolhe a vez de novo.
+        continue;
+      }
+      if (!(await p.canalPronto())) return feito;
+    }
+
+    const lida = (await p.agendaDoDia(l.dia)).find((x) => x.cliente === l.cliente);
+    const agendamentos: AgendamentoDaLinha[] = [];
+    for (const a of lida?.agendamentos ?? []) {
+      const status = await p.statusAgora(a.agendamento_id);
+      if (status !== "CANCELLED") agendamentos.push({ ...a, status });
+    }
+    const linha = lida && agendamentos.length > 0 ? { ...lida, agendamentos } : undefined;
+    const pendentes = linha ? semConfirmar(linha) : [];
+    if (!linha || pendentes.length === 0) {
+      await p.mudar(l, { status: linha ? "confirmada" : "sem_efeito" });
+      adiadas.add(l.id);
+      continue;
+    }
+    if (l.cliente.startsWith("sem_telefone:") || passo === "expirar") {
+      const motivo = l.cliente.startsWith("sem_telefone:") ? "sem_telefone" : "fora_da_janela";
+      await passarParaEquipe(l, l.status === "cancelando" ? "cancelamento_incerto" : motivo);
+      adiadas.add(l.id);
+      continue;
+    }
+
+    if (passo !== "lembrete") {
+      // Por último de propósito: é a leitura que mais muda, e nada demorado vem depois dela.
+      const s = await p.sinais(l);
+      if (s.respondeuEm && agora.getTime() - s.respondeuEm.getTime() < ESPERA_A_RAVENA_MS) {
+        adiadas.add(l.id);
+        continue;
+      }
+      const duvida =
+        s.respondeuEm ? "respondeu_sem_confirmar"
+        : s.equipeFalou ? "equipe_falou"
+        : s.semIdentificar ? "sem_identificar"
+        : passo === "cancelamento" && !s.canalEstavel ? "whatsapp_caiu"
+        : passo === "cancelamento" && !s.avisoEntregue ? "aviso_nao_entregue"
+        : null;
+      if (duvida) {
+        await passarParaEquipe(l, duvida);
+        adiadas.add(l.id);
+        continue;
+      }
+    }
+
+    // O carimbo vem ANTES do envio: rodada repetida não manda em dobro.
+    const em = p.agora();
+    const carimbo = { ultimo_envio_em: em.toISOString() };
+    const mudanca: Partial<Pendencia> =
+      passo === "lembrete" ? { ...carimbo, status: "lembrada", lembrete_em: em.toISOString() }
+      : passo === "aviso" ?
+        {
+          ...carimbo,
+          status: "avisada",
+          aviso_em: em.toISOString(),
+          prazo_em: new Date(em.getTime() + PRAZO_DO_AVISO_MS).toISOString(),
+        }
+      : { ...carimbo, status: "cancelando" };
+    if (!(await p.mudar(l, mudanca))) {
+      adiadas.add(l.id);
+      continue;
+    }
+    const atual: Pendencia = { ...l, ...mudanca };
+
+    if (passo === "cancelamento") {
+      let todos = true;
+      for (const a of pendentes) todos = (await p.cancelar(a.agendamento_id)) && todos;
+      if (!todos) {
+        await passarParaEquipe(atual, "cancelamento_incerto");
+        continue;
+      }
+      feito.cancelados++;
+      await p.mudar(atual, { status: "cancelada" });
+      await p.avisarEquipe(
+        atual,
+        `Vaga livre: ${l.dia.slice(8, 10)}/${l.dia.slice(5, 7)} ${horarios(pendentes)}`,
+        "Cancelado por falta de confirmação. O horário já está livre na agenda para outra cliente.",
+      );
+    }
+
+    const r = await p.enviar(atual, linha, passo as TipoDeEnvio, textoDe(passo as TipoDeEnvio, l.dia, pendentes, l.id));
+    if (passo === "cancelamento") continue;
+    if (!r.ok) await passarParaEquipe(atual, r.motivo);
+    else if (passo === "lembrete") feito.lembretes++;
+    else feito.avisos++;
+  }
+}

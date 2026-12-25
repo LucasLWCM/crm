@@ -131,6 +131,8 @@ CRONS="
 0 8 * * *|60|api/v1/cron/fresha-sync
 # O funil do salão pela agenda da Fresha: marcou, compareceu, faltou, cancelou ou fez avaliação.
 */5 * * * *|120|api/v1/cron/fresha-funil
+# Confirmação de presença: por minuto, porque o intervalo entre mensagens é de 30 s a 2 min.
+* * * * *|60|api/v1/cron/confirmacao-de-horario
 40 4 * * *|120|api/v1/cron/data-retention
 20 5 * * *|120|api/v1/cron/media-retention
 "

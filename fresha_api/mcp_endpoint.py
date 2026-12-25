@@ -222,6 +222,26 @@ def visitas(inicio: str, fim: str) -> list[dict]:
     ]
 
 
+def a_confirmar(dia: str) -> list[dict]:
+    """Agenda da Shirley num dia, uma linha por telefone, para a rotina que pede confirmação de presença."""
+    chaves = {c["cliente_id"]: k for k, cs in _ler_sem_telefone().items() for c in cs}
+    linhas: dict[str, dict] = {}
+    for a in sorted(fresha.list_appointments(dia, dia, employee_ids=[SHIRLEY_ID]), key=lambda a: a["start"]):
+        cliente_id = str(a["customerId"])
+        chave = chaves.get(cliente_id) or _chave_telefone(a.get("customerPhone")) or f"sem_telefone:{cliente_id}"
+        linha = linhas.setdefault(chave, {"cliente": chave, "telefone": a.get("customerPhone"), "agendamentos": []})
+        linha["agendamentos"].append(
+            {
+                "agendamento_id": str(a["appointmentId"]),
+                "cliente_id": cliente_id,
+                "nome": ((a.get("customerName") or "").split() or [""])[0],
+                "hora": a["start"][11:16],
+                "status": a["systemStatus"],
+            }
+        )
+    return list(linhas.values())
+
+
 def _ja_cadastrada(cadastros: list[dict], completo: str, outra_pessoa: bool) -> Optional[dict]:
     """Basta o primeiro nome, salvo para uma segunda pessoa: mãe e filha podem ter o mesmo."""
     if outra_pessoa:
@@ -622,7 +642,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "fresha_confirmar_ou_cancelar",
-        "description": "Confirma presença ('confirmado'), marca 'nao_confirmado' ou cancela ('cancelar') um agendamento da cliente desta conversa.",
+        "description": "Confirma presença ('confirmado', que vale para tudo o que esta conversa tem no mesmo dia: se alguém não vem, cancele o dela antes), marca 'nao_confirmado' ou cancela ('cancelar') um agendamento da cliente desta conversa.",
         "annotations": {"readOnlyHint": False},
         "inputSchema": {
             "type": "object",
@@ -846,7 +866,8 @@ def _call_tool(
         acao = str(args.get("acao") or "").strip()
         if acao not in ("confirmado", "nao_confirmado", "cancelar"):
             raise Recusa("Ação inválida. Use confirmado, nao_confirmado ou cancelar.")
-        aid = _agendamento_da_conversa(args, telefone)[0]["agendamento_id"]
+        item, proximos = _agendamento_da_conversa(args, telefone)
+        aid = item["agendamento_id"]
         if acao == "cancelar":
             res = fresha.cancel(
                 aid,
@@ -855,6 +876,15 @@ def _call_tool(
             )
             _esquecer_recente(aid)
             return f"Agendamento {aid} cancelado no Fresha.", res
+        if acao == "confirmado":  # o "sim" vale para tudo o que a conversa tem com a mesma profissional no dia
+            do_dia = [p for p in proximos if (p["data"], p["profissional_id"]) == (item["data"], item["profissional_id"])]
+            for p in do_dia:
+                fresha.set_status(p["agendamento_id"], acao)
+            horas = ", ".join(sorted({p["hora"] for p in do_dia}))
+            return (
+                f"Presença confirmada no Fresha: {date.fromisoformat(item['data']).strftime('%d/%m/%Y')} às {horas}.",
+                {"agendamento_ids": [p["agendamento_id"] for p in do_dia]},
+            )
         res = fresha.set_status(aid, acao)
         return f"Status do agendamento {aid} atualizado para '{acao}'.", res
 

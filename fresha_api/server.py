@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, model_validator
 from . import client as fresha
 from .config import SessionExpired
 from .mcp_endpoint import router as mcp_router
-from .mcp_endpoint import visitas
+from .mcp_endpoint import a_confirmar, visitas
 
 API_KEY = os.environ.get("API_KEY", "")
 
@@ -179,6 +179,12 @@ def listar_visitas(inicio: date, fim: date):
     if not 0 <= (fim - inicio).days <= 31:
         raise HTTPException(400, "Intervalo máximo: 31 dias.")
     return visitas(inicio.isoformat(), fim.isoformat())
+
+
+@app.get("/a-confirmar", dependencies=auth, tags=["agendamentos"])
+def listar_a_confirmar(dia: date):
+    """Agenda da Shirley no dia, por telefone, para a rotina de confirmação de presença do CRM."""
+    return a_confirmar(dia.isoformat())
 
 
 @app.get("/agendamentos/{agendamento_id}", dependencies=auth, tags=["agendamentos"])
