@@ -184,7 +184,15 @@ export type DesfechoDaRetomada =
  */
 export async function agendarRetomadaAoDevolver(
   db: RetomadaAoDevolverDb,
-  input: { organizationId: string; conversationId: string; eventId: string },
+  input: {
+    organizationId: string;
+    conversationId: string;
+    eventId: string;
+    /** Ninguém devolveu: a pausa do atendimento manual venceu (`retomada-da-pausa.ts`). */
+    pausaVencida?: boolean;
+    /** Só com `pausaVencida`: a cliente só se despediu, então o turno avalia em vez de responder. */
+    clienteSoEncerrou?: boolean;
+  },
 ): Promise<DesfechoDaRetomada> {
   const { organizationId: org, conversationId } = input;
   const conversa = await db.carregaConversa(org, conversationId);
@@ -212,7 +220,7 @@ export async function agendarRetomadaAoDevolver(
     return { kind: "pulado", motivo: "fronteira_ilegivel" };
   }
 
-  if (decisao.pendencia) {
+  if (decisao.pendencia && !(input.pausaVencida && input.clienteSoEncerrou)) {
     // O turno da mensagem pulada, de novo: mesmo payload que o drain monta
     // (`lib/agent-engine/edge/crm/drain.ts`). A fronteira sai da própria
     // mensagem (`fn_job_service_boundary`): se o atendimento mudou desde ela,
@@ -241,7 +249,9 @@ export async function agendarRetomadaAoDevolver(
     kind: "followup_turn",
     payload: {
       mode: "retomada",
-      reason: "a equipe devolveu o atendimento ao agente",
+      ...(input.pausaVencida
+        ? { pausa_vencida: true, reason: "a pausa do atendimento manual venceu" }
+        : { reason: "a equipe devolveu o atendimento ao agente" }),
       conversation_id: conversationId,
       // O hold do número (go-live, bloqueio) acha o canal pela conversa da
       // fronteira OU por esta chave (`CANAL_DO_JOB`, session-watchdog.ts); as

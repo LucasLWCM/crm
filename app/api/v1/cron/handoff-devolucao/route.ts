@@ -20,6 +20,9 @@
  *
  * Organização sem o prazo ligado: nada acontece — é a IA-06 de sempre.
  *
+ * A mesma batida retoma a pausa CURTA que venceu (resposta pelo celular), que não depende do prazo:
+ * `lib/escalacao/retomada-da-pausa.ts`.
+ *
  * ## Por que 5 em 5 minutos
  *
  * O prazo mínimo é 5 min e o piso do crond é 1; rodar a cada minuto seria 60
@@ -43,6 +46,7 @@ import {
   type ConversaEmHandoff,
 } from "@/lib/escalacao/devolucao-automatica";
 import { devolverAtendimentoAoAgente } from "@/lib/escalacao/retomada";
+import { retomarPausasVencidas } from "@/lib/escalacao/retomada-da-pausa";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -389,8 +393,10 @@ export async function devolverHandoffsVencidos(
  */
 const PASSOS_DEPOIS_DO_PORTAO = [
   "let resultado",
+  "let retomadas",
   "try",
-  "if (resultado.devolvidas > 0 || resultado.falhas > 0)",
+  "try",
+  "if (resultado.devolvidas > 0 || resultado.falhas > 0 || retomadas > 0)",
   "return",
 ] as const;
 void PASSOS_DEPOIS_DO_PORTAO;
@@ -409,6 +415,17 @@ async function handle(req: NextRequest): Promise<Response> {
   if (await recursoOcioso("devolucao_de_handoff")) return ok({ pulado: "recurso_ocioso" }, { requestId });
 
   let resultado: DevolucaoResultado;
+  let retomadas = 0;
+  // Antes da devolução, e sem derrubá-la: são filas independentes.
+  try {
+    retomadas = await retomarPausasVencidas(createAdminClient());
+  } catch (err) {
+    logger.error("[handoff-devolucao] retomada das pausas vencidas falhou", {
+      error: err instanceof Error ? err.message : String(err),
+      requestId,
+    });
+  }
+
   try {
     resultado = await devolverHandoffsVencidos(createAdminClient(), requestId);
   } catch (err) {
@@ -422,17 +439,17 @@ async function handle(req: NextRequest): Promise<Response> {
   // Cada devolução já audita por conversa (`ai.reactivated_by_agent`, dentro da
   // função compartilhada). A linha da rodada existe para dizer que foi o prazo,
   // e só quando houve rodada com efeito.
-  if (resultado.devolvidas > 0 || resultado.falhas > 0) {
+  if (resultado.devolvidas > 0 || resultado.falhas > 0 || retomadas > 0) {
     void audit({
       action: "conversation.handoff_auto_return_run",
       organizationId: null,
       bypassedRls: true,
-      metadata: { ...resultado },
+      metadata: { ...resultado, ...(retomadas > 0 ? { retomadas } : {}) },
       requestId,
     });
   }
 
-  return ok(resultado, { requestId });
+  return ok({ ...resultado, ...(retomadas > 0 ? { retomadas } : {}) }, { requestId });
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

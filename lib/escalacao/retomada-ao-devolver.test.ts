@@ -137,6 +137,26 @@ function dbFalso(p: {
 const entrada = { organizationId: ORG, conversationId: CONVERSA, eventId: EVENTO };
 
 describe("agendarRetomadaAoDevolver", () => {
+  it("cliente só agradeceu: em vez de responder, o turno avalia se algo ficou pendente", async () => {
+    const agora = new Date();
+    const { db, enfileiraTurno } = dbFalso({
+      ultima: { direction: "inbound", sent_via: null, criadaEm: new Date(agora.getTime() - 60_000) },
+      pendencia: { inboundMessageId: EVENTO, crmEventId: EVENTO, em: agora },
+    });
+    await agendarRetomadaAoDevolver(db, { ...entrada, pausaVencida: true, clienteSoEncerrou: true });
+    await agendarRetomadaAoDevolver(db, { ...entrada, pausaVencida: true });
+    expect((enfileiraTurno.mock.calls as unknown as Array<[{ kind: string }]>).map((c) => c[0].kind)).toEqual(["followup_turn", "inbound_turn"]);
+  });
+
+  it("pausa vencida: o turno leva a marca, e a devolução comum não", async () => {
+    const { db, enfileiraTurno } = dbFalso();
+    await agendarRetomadaAoDevolver(db, { ...entrada, pausaVencida: true });
+    await agendarRetomadaAoDevolver(db, entrada);
+    const payloads = (enfileiraTurno.mock.calls as unknown as Array<[{ payload: Record<string, unknown> }]>).map((c) => c[0].payload);
+    expect(payloads[0]).toMatchObject({ mode: "retomada", pausa_vencida: true });
+    expect(payloads[1]).not.toHaveProperty("pausa_vencida");
+  });
+
   it("enfileira UM followup_turn de retomada com a sessão, a fronteira e o evento de origem", async () => {
     const { db, enfileiraTurno } = dbFalso();
     expect(await agendarRetomadaAoDevolver(db, entrada)).toEqual({ kind: "enfileirado" });

@@ -124,6 +124,10 @@ vi.mock("@/lib/logger", () => ({
 vi.mock("@/lib/escalacao/retomada", () => ({
   devolverAtendimentoAoAgente: (...a: unknown[]) => devolver(...a),
 }));
+const retomarPausas = vi.fn();
+vi.mock("@/lib/escalacao/retomada-da-pausa", () => ({
+  retomarPausasVencidas: (...a: unknown[]) => retomarPausas(...a),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: keyof Banco) => {
@@ -208,6 +212,7 @@ function conversa(id: string, minutosParada: number): Record<string, unknown> {
 beforeEach(() => {
   devolver.mockReset();
   auditar.mockReset();
+  retomarPausas.mockReset().mockResolvedValue(0);
   erroDeLog.mockReset();
   acessosAoBanco = 0;
   filtrosPorTabela = {};
@@ -319,6 +324,22 @@ describe("GET /api/v1/cron/handoff-devolucao", () => {
     expect(((await res.json()) as { data: Record<string, number> }).data.organizacoes).toBe(0);
     expect(devolver).not.toHaveBeenCalled();
     expect(auditar).not.toHaveBeenCalled();
+  });
+
+  it("pausa de 1 hora vencida: retoma mesmo em organização sem prazo de devolução, e audita", async () => {
+    banco.organizations = [{ id: ORG, settings: { routing: {} } }];
+    retomarPausas.mockResolvedValue(2);
+    const res = await chamar();
+    expect(((await res.json()) as { data: Record<string, number> }).data.retomadas).toBe(2);
+    expect(auditar.mock.calls[0]?.[0]).toMatchObject({ metadata: { retomadas: 2 } });
+  });
+
+  it("a retomada falhou: a devolução da rodada não se perde", async () => {
+    retomarPausas.mockRejectedValue(new Error("banco"));
+    const res = await chamar();
+    expect(res.status).toBe(200);
+    expect(devolver).toHaveBeenCalledTimes(1);
+    expect(erroDeLog).toHaveBeenCalled();
   });
 
   it("sessão sem agente publicado nem roteador: a vencida fica com a pessoa", async () => {

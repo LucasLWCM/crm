@@ -138,6 +138,7 @@ vi.mock("@/lib/logger", () => ({
 vi.mock("@/lib/escalacao/retomada", () => ({
   devolverAtendimentoAoAgente: (...a: unknown[]) => devolver(...a),
 }));
+vi.mock("@/lib/escalacao/retomada-da-pausa", () => ({ retomarPausasVencidas: async () => 0 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: keyof Banco) => {

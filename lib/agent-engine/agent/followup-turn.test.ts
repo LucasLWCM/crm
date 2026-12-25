@@ -21,7 +21,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildTemporalBlock, followupTurnPayloadSchema } from './followup-turn';
+import { buildRetomadaOpeningMessage, buildTemporalBlock, followupTurnPayloadSchema } from './followup-turn';
 
 describe('followupTurnPayloadSchema: só payloads bem formados entram no runner', () => {
   it('variante mínima sem promessa (re-entrada acc3) é TOLERADA', () => {
@@ -98,5 +98,32 @@ describe('buildTemporalBlock: re-entrada conta o tempo sem inventar promessa', (
     });
     expect(bloco).toContain('após o intervalo combinado');
     expect(bloco).not.toContain('NaN');
+  });
+});
+
+describe('retomada quando a pausa do atendimento manual vence', () => {
+  const abertura = (pausaVencida: boolean) =>
+    buildRetomadaOpeningMessage(['Vou agendar aqui'], null, null, { messages: [] } as never, '', false, pausaVencida);
+
+  it('a origem da pausa vencida passa pelo schema', () => {
+    expect(followupTurnPayloadSchema.parse({ mode: 'retomada', pausa_vencida: true }).pausa_vencida).toBe(true);
+  });
+
+  it('manda concluir o que ficou pela metade, conferir antes de marcar e calar se já acabou', () => {
+    const texto = abertura(true);
+    expect(texto).toContain('Vou agendar aqui');
+    expect(texto).toMatch(/confira se ele já tem esse horário/i);
+    expect(texto).toMatch(/não envie nada/i);
+    expect(texto).not.toContain('acabou de devolver');
+  });
+
+  it('com a cliente por último, não diz que ela ainda não respondeu', () => {
+    const texto = buildRetomadaOpeningMessage(['Te espero'], null, null, { messages: [] } as never, '', false, true, true);
+    expect(texto).not.toContain('NÃO respondeu a ela');
+    expect(texto).toMatch(/última mensagem da conversa é do cliente/i);
+  });
+
+  it('a devolução pela tela segue com a abertura de sempre', () => {
+    expect(abertura(false)).toContain('acabou de devolver');
   });
 });

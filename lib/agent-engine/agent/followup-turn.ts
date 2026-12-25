@@ -160,6 +160,8 @@ export const followupTurnPayloadSchema = z
     // dela (lib/escalacao/retomada-ao-devolver.ts enfileira). O agente continua
     // de onde a pessoa parou — ver `runRetomadaAoDevolver`.
     mode: z.enum(['agent', 'template', 'retomada']).optional(),
+    /** Só em 'retomada': ninguém devolveu, a pausa do atendimento manual venceu. */
+    pausa_vencida: z.boolean().optional(),
     // Onda 5 (Task 5.1): turno DIRIGIDO POR FLUXO (lib/followup/engine.ts enfileira
     // este payload, campo a campo IDÊNTICO ao FollowupJobRequest.payload de lá).
     // Presente ⇒ ramo guardado em runFlowDrivenTurn; ausente ⇒ comportamento LEGADO
@@ -761,7 +763,7 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
     // porque a abertura de follow-up ("NÃO houve nova mensagem dele desde
     // então", o bloco temporal) contaria ao modelo uma história errada.
     if (payload.mode === 'retomada') {
-      await runRetomadaAoDevolver(deps, job, pool, ctx, target);
+      await runRetomadaAoDevolver(deps, job, pool, ctx, target, payload.pausa_vencida === true);
       return;
     }
 
@@ -823,22 +825,38 @@ export function buildRetomadaOpeningMessage(
   context: LeadContext,
   notesIndexBlock: string,
   projeta = false,
+  pausaVencida = false,
+  clientePorUltimo = false,
 ): string {
   const falas = falasDaEquipe
     .map((t) => t.trim())
     .filter((t) => t !== '')
     .map((t) => `- "${t}"`);
   return [
-    'Retomada após atendimento da equipe: uma pessoa da equipe atendeu este cliente e acabou de devolver o atendimento a você.',
-    'A última mensagem da conversa é da equipe — o cliente ainda NÃO respondeu a ela.',
+    pausaVencida
+      ? 'Retomada após atendimento da equipe: uma pessoa da equipe respondeu este cliente e está há mais de uma hora sem escrever. O atendimento voltou para você.'
+      : 'Retomada após atendimento da equipe: uma pessoa da equipe atendeu este cliente e acabou de devolver o atendimento a você.',
+    clientePorUltimo
+      ? 'A última mensagem da conversa é do cliente, e parece só um agradecimento ou uma despedida.'
+      : 'A última mensagem da conversa é da equipe — o cliente ainda NÃO respondeu a ela.',
     '',
     '## O que a equipe acabou de enviar ao cliente',
     ...(falas.length > 0 ? falas : ['(a equipe enviou um arquivo ou mídia sem texto — veja no histórico)']),
     '',
     ...ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
     '',
-    'Continue o atendimento a partir do que a equipe enviou, seguindo as suas instruções (por exemplo: confirmar',
-    'se o cliente recebeu e conduzir ao próximo passo). NÃO repita o que a equipe já disse e não se apresente de novo.',
+    ...(pausaVencida
+      ? [
+          'Leia a conversa e decida se algo ficou pela metade:',
+          '- O cliente já passou o que era preciso (dia, horário, serviço, dados) e o agendamento não foi concluído: primeiro confira se ele já tem esse horário na agenda, porque a equipe pode ter marcado sem avisar. Se tiver, só confirme com ele. Se não tiver, agende e confirme.',
+          '- Falta alguma coisa que a equipe ainda não pediu, ou ficou uma pergunta do cliente sem resposta: continue de onde parou.',
+          '- O assunto terminou, a equipe só se despediu, a equipe pediu algo e o cliente ainda não respondeu, ou o que falta só uma pessoa pode resolver: NÃO envie nada e encerre o turno.',
+          'NÃO repita o que a equipe já disse e não se apresente de novo.',
+        ]
+      : [
+          'Continue o atendimento a partir do que a equipe enviou, seguindo as suas instruções (por exemplo: confirmar',
+          'se o cliente recebeu e conduzir ao próximo passo). NÃO repita o que a equipe já disse e não se apresente de novo.',
+        ]),
     'Responda usando a tool send_message — NUNCA escreva a resposta como texto direto',
     '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
     'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
@@ -868,6 +886,7 @@ async function runRetomadaAoDevolver(
   pool: pg.Pool,
   ctx: { workerId: string },
   target: ReentrySendTarget,
+  pausaVencida = false,
 ): Promise<void> {
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: target.tenantId, lead_id: target.leadId });
   const { rows } = await pool.query<{
@@ -890,7 +909,9 @@ async function runRetomadaAoDevolver(
       limit $3`,
     [target.tenantId, target.conversationId, FALAS_DA_EQUIPE_LIDAS, [...TIPOS_QUE_NAO_SAO_FALA]],
   );
-  if (!ultimaFalaEDaEquipe(rows[0])) {
+  // Na pausa vencida, a cliente que só agradeceu também passa por aqui (`retomada-da-pausa.ts`).
+  const clientePorUltimo = pausaVencida && rows[0]?.direction === 'inbound';
+  if (!ultimaFalaEDaEquipe(rows[0]) && !clientePorUltimo) {
     runLog.info('retomada no-op — a última fala já não é da equipe', {
       ultima_direcao: rows[0]?.direction ?? null,
       ultimo_envio: rows[0]?.sent_via ?? null,
@@ -910,12 +931,13 @@ async function runRetomadaAoDevolver(
     });
     return;
   }
-  const falas = falasDaEquipeNoFim(rows).map((m) => corpoDaMensagem(m));
+  const semOFimDaCliente = clientePorUltimo ? rows.slice(rows.findIndex((m) => m.direction !== 'inbound')) : rows;
+  const falas = falasDaEquipeNoFim(semOFimDaCliente).map((m) => corpoDaMensagem(m));
   await runAgentTurn(deps, job, pool, ctx, {
     channelSessionId: target.channelSessionId,
     conversationId: target.conversationId,
     buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
-      buildRetomadaOpeningMessage(falas, previous, leadState, context, notesIndexBlock, projeta),
+      buildRetomadaOpeningMessage(falas, previous, leadState, context, notesIndexBlock, projeta, pausaVencida, clientePorUltimo),
   });
 }
 
