@@ -76,6 +76,8 @@ export async function PublicEnvScript({
     // imagem pré-buildada e NEXT_PUBLIC_* seria queimada no build. Vazio =
     // a instalação não oferece videochamada (lib/video/jitsi.ts).
     JITSI_SERVER_URL: env.JITSI_SERVER_URL,
+    // `consulta` troca o `postgres_changes` por leitura periódica (lib/realtime/consulta-de-mudancas.ts).
+    TEMPO_REAL_MODO: env.TEMPO_REAL_MODO,
   })
     // Evita quebrar o </script> se algum valor contiver a sequência.
     .replace(/</g, "\\u003c");

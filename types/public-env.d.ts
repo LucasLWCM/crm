@@ -26,6 +26,7 @@ interface PublicEnv {
    * videochamada e o botão some do header. Ver `lib/video/jitsi.ts`.
    */
   JITSI_SERVER_URL?: string;
+  TEMPO_REAL_MODO?: string;
   APP_LOGO_URL?: string;
 }
 

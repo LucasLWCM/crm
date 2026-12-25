@@ -2,6 +2,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient, prepareRealtimeAuthentication } from "@/lib/supabase/browser";
+import { assinarPorConsulta, modoConsulta } from "@/lib/realtime/consulta-de-mudancas";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 /**
@@ -239,6 +240,24 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
       ultimaEntrega.current = Date.now();
       onChangeRef.current(payload);
     };
+
+    // Banco pequeno: nenhuma assinatura de `postgres_changes` nasce, então o leitor de replicação do
+    // Supabase nem liga. Basta UMA assinatura em qualquer aba para ele voltar.
+    if (postgresChanges && modoConsulta()) {
+      setStatus("connecting");
+      const cancelar = assinarPorConsulta({
+        event: postgresChanges.event,
+        table: postgresChanges.table,
+        filter: postgresChanges.filter,
+        entregar: handler,
+        aoMudarEstado: (saudavel) => setStatus(saudavel ? "subscribed" : "channel_error"),
+      });
+      if (retomarComReassinado.current) {
+        retomarComReassinado.current = false;
+        handler({ tipo: "reassinado" });
+      }
+      return cancelar;
+    }
 
     // `active` guarda o canal VIGENTE. Cada tentativa cria um objeto novo, e a
     // comparação `active !== novo` nos callbacks descarta o que sobrou de uma

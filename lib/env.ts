@@ -720,6 +720,12 @@ const schema = z.object({
   SIGNUP_MODE: z.string().optional().default(""),
 
   /**
+   * Como a tela fica sabendo do que mudou: `consulta` = leitura a cada poucos segundos, para banco
+   * pequeno; qualquer outro valor = canal do Supabase, o padrão. Ver lib/realtime/consulta-de-mudancas.ts.
+   */
+  TEMPO_REAL_MODO: z.string().optional().default(""),
+
+  /**
    * Par VAPID do Web Push. Opcionais: sem elas a bandeja só funciona com a aba
    * viva (Notification API + SW local). O kit gera o par sozinho no install e na
    * atualização; fora dele, `npx web-push generate-vapid-keys`. Nunca troque um par

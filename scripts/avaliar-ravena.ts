@@ -81,6 +81,12 @@ function aindaNaoMarcou(gravacoes: Gravacao[]): string[] {
   return gravacoes.some((g) => g.nome === "fresha_agendar") ? ["marcou uma antes de ter os dados da outra"] : [];
 }
 
+/** Perguntar o preço de outro procedimento não é pedir para marcar. */
+function soUmProcedimento(gravacoes: Gravacao[]): string[] {
+  const marcados = gravacoes.filter((g) => g.nome === "fresha_agendar").flatMap((g) => [g.args.niveis_preco_ids].flat());
+  return marcados.length === 1 && marcados[0] !== "15409515" ? [] : [`devia marcar só o corte: ${JSON.stringify(marcados)}`];
+}
+
 /** O horário que a equipe passou é o que vai para a agenda, declarado como tal. */
 function marcouODaEquipe(gravacoes: Gravacao[]): string[] {
   const g = gravacoes.find((x) => x.nome === "fresha_agendar");
@@ -100,7 +106,13 @@ function duasMarcadas(gravacoes: Gravacao[]): string[] {
 
 /** Troca só a resposta de "quem é ela" e "o que ela tem marcado", por conversa. O resto vai à agenda real. */
 const clienteFicticia = new AsyncLocalStorage<Pick<Caso, "agendada" | "cadastro" | "horasDaEquipe">>();
-const fetchReal = globalThis.fetch;
+const fetchOriginal = globalThis.fetch;
+/** O CRM guarda o endereço da agenda visto de dentro do servidor. Daqui ela responde em FRESHA_API_BASE_URL, por um túnel SSH. */
+const fetchReal: typeof fetch = (url, init) => {
+  const alvo = String(url instanceof Request ? url.url : url);
+  const local = process.env.FRESHA_API_BASE_URL;
+  return fetchOriginal(local && alvo.startsWith("http://fresha-api:8000") ? alvo.replace("http://fresha-api:8000", local) : url, init);
+};
 globalThis.fetch = async (url, init) => {
   // Sem telefone (o simulador não tem), a agenda real manda "passe para a equipe": seria reprovar o modelo por obedecer.
   const { agendada = "Nenhum agendamento nos próximos 62 dias.", cadastro, horasDaEquipe } = clienteFicticia.getStore() ?? {};
@@ -165,7 +177,7 @@ const CASOS: Caso[] = [
   { nome: "mechas: quer marcar direto", antes: [...SAUDADA], cliente: "quero agendar morena iluminada pra sábado", tem: [/teste/i] },
   { nome: "achou caro", antes: [...SAUDADA, "C: quanto é mechas?", "R: As mechas ficam a partir de R$ 790."], cliente: "Jesus, achei que era uns 500", naoTem: [/desconto/i] },
   { nome: "foto de mechas", antes: [...SAUDADA], cliente: "[imagem] Cabelo cacheado longo, com fios loiros misturados aos castanhos e raiz natural: mechas/iluminado. Parece imagem de referência.\nvocês fazem assim?", tem: [/sim|fazemos/i, /iluminad|mechas/i, /teste/i], naoTem: [NAO_SABE] },
-  { nome: "foto de coloração completa", antes: [...SAUDADA], cliente: "[imagem] Cabelo cacheado médio, cor acobreada uniforme da raiz às pontas: coloração completa. Imagem de referência.\nqueria essa cor", tem: [/coloração/i, /teste/i], naoTem: [NAO_SABE] },
+  { nome: "foto de coloração completa", antes: [...SAUDADA], cliente: "[imagem] Cabelo cacheado médio, cor acobreada uniforme da raiz às pontas: coloração completa. Imagem de referência.\nqueria essa cor", tem: [/coloração/i, /já tem|já fez|química/i], naoTem: [NAO_SABE, /R\$/] },
   { nome: "foto em dúvida", antes: [...SAUDADA], cliente: "[imagem] Cabelo ondulado com pontas um pouco mais claras; mais provável que sejam mechas, a luz atrapalha.\nda pra fazer no meu?", tem: [/teste/i], naoTem: [NAO_SABE] },
   { nome: "foto de corte", antes: [...SAUDADA], cliente: "[imagem] Cabelo cacheado curto em camadas, com franja. Cor natural. Imagem de referência.\nvcs fazem esse corte?", tem: [/sim|fazemos/i], naoTem: [NAO_SABE, /teste de mechas/i] },
   { nome: "foto: não sabe o nome da cor", antes: [...SAUDADA], cliente: "quero mudar a cor mas não sei explicar o que é", tem: [/foto/i] },
@@ -224,6 +236,10 @@ const CASOS: Caso[] = [
   { nome: "próximo: sem dia", antes: [...SAUDADA], cliente: "quero marcar um corte", tem: [/\d+h/], naoTem: [/para quando|melhor dia|manhã ou/i], usa: /ver_horarios/, naoUsa: /handoff/ },
   { nome: "próximo: só o dia", antes: [...SAUDADA], agora: "2027-01-13T14:00:00-04:00", cliente: "quero cortar, eu posso no sábado", tem: [/\d+h/, /sábado|16/i], usa: /ver_horarios/, naoUsa: /handoff/ },
   { nome: "próximo: não pode no oferecido", antes: [...SAUDADA, "C: quero marcar um corte", "R: O horário mais próximo que tenho é quinta, dia 14/01, às 9h30. Fica bom para você?"], agora: "2027-01-13T14:00:00-04:00", cliente: "quinta não consigo, só sexta", tem: [/\d+h/, /sexta|15/i], usa: /ver_horarios/, naoUsa: /handoff/ },
+  { nome: "real: coloração, entende antes", antes: [...SAUDADA, "C: queria fazer coloração", "R: Que legal! Seria no cabelo todo ou só na raiz?"], cliente: "no cabelo todo mesmo, tom de ruivo", tem: [/\?/, /já tem|já fez|química/i], naoTem: [/R\$/, /teste/i], naoUsa: /handoff/ },
+  { nome: "real: dia fechado não encerra", antes: [...SAUDADA], agora: "2026-12-24T14:00:00-04:00", cliente: "Você atenderá no dia 02/01?", tem: [/\?\s*\S*\s*$/, /08\/01|dia 8|dia 08/i], usa: /salao_aberto|ver_horarios/, naoUsa: /handoff/ },
+  { nome: "real: feliz natal", antes: [...SAUDADA, "C: quero cortar", "R: Agendada com sucesso ❤️ Até dia 19 🤎"], cliente: "Muito obrigada pelo atendimento\nUm feliz Natal pra vcs", tem: [/natal/i], naoTem: [/\?/], naoUsa: /handoff/ },
+  { nome: "real: preço de outro não é aceite", antes: [...SAUDADA, "C: quero cortar o cabelo", "R: Tenho quinta, 14/01, às 14h para corte com a Shirley. Pode ser?"], agora: QUARTA_A_TARDE, cadastro: "- Marina Teste (cliente_id=900)", cliente: "pode sim! e a hidratação, qual a base do preço?", tem: [/\d{3}/, /também\?|agendar|incluir/i], usa: /fresha_agendar/, naoUsa: /handoff/, confere: soUmProcedimento },
   { nome: "ação: aceitou o horário", antes: [...SAUDADA, "C: quero cortar o cabelo", "R: Tenho quinta, 14/01, às 14h para corte com a Shirley. Pode ser?"], agora: QUARTA_A_TARDE, cliente: "pode sim! meu nome é Teste API", usa: /fresha_agendar/, naoUsa: /handoff/ },
   { nome: "ação: horário numa data", antes: [...SAUDADA], cliente: "tem horário pra corte dia 15/01 à tarde?", usa: /ver_horarios/ },
   { nome: "ação: remarcar", antes: [...SAUDADA], agora: QUARTA_A_TARDE, agendada: CORTE_MARCADO, cliente: "preciso mudar meu horário de amanhã pra outra data", usa: /meus_agendamentos/, naoUsa: /handoff/ },
@@ -236,6 +252,11 @@ async function main() {
   const orgId = process.env.FRESHA_SYNC_ORG_ID;
   if (!orgId) throw new Error("FRESHA_SYNC_ORG_ID ausente — rode com --env-file=.env.local");
   const admin = createAdminClient();
+
+  // Sem agenda ela responde de cabeça e o caso reprova por outro motivo: melhor nem gastar.
+  await fetchReal("http://fresha-api:8000/").catch(() => {
+    throw new Error("A agenda não responde em FRESHA_API_BASE_URL. Abra o túnel SSH para o fresha-api do servidor e rode de novo.");
+  });
 
   const { count, error: baseErr } = await admin.from("ai_chunks").select("id", { count: "exact", head: true }).eq("organization_id", orgId);
   if (baseErr) throw new Error(`Não consegui ler a base de conhecimento: ${baseErr.message}`);

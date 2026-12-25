@@ -1,0 +1,25 @@
+# Servidor do Atemporal Salon. Usar sempre junto com o docker-compose.prod.yml:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.atemporal.yml --env-file .env up -d
+#
+# O pooler do Supabase (session mode, a única saída por IPv4) aceita 15 conexões ao todo.
+# O padrão do pg é 10 por pool, e app + robô passariam disso. No robô, a fila anda com
+# menos turnos que conexões: o envio segura uma conexão e pede outra.
+services:
+  app:
+    environment:
+      DB_POOL_MAX: "3"
+      TEMPO_REAL_MODO: "consulta"
+    # Só pela própria máquina: serve ao túnel SSH, nunca à internet.
+    ports: ["127.0.0.1:3000:3000"]
+  worker:
+    environment:
+      DB_POOL_MAX: "5"
+      QUEUE_MAX_CONCURRENCY: "4"
+      # Mensagens por resposta. Com 3 (o padrão), o que passava disso ia grudado na última: o "textão".
+      MAX_SENDS_PER_TURN: "8"
+      # O teto por conversa conta cada mensagem: com 20 por hora (o padrão), um agendamento longo a calaria.
+      TETO_DE_RESPOSTAS_POR_CONVERSA: "60"
+  # Rotinas menos frequentes: o Supabase é da menor máquina e trava com a lista padrão.
+  scheduler:
+    volumes:
+      - ./docker/scheduler/entrypoint.atemporal.sh:/usr/local/bin/entrypoint.sh:ro
