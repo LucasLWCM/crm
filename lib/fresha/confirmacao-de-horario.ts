@@ -189,7 +189,7 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
   return [
     ola,
     `Como não recebi a sua confirmação, o horário de amanhã, ${quando}, foi cancelado.`,
-    "Se ainda quiser vir, é só me chamar aqui que eu vejo um horário para você 🌷",
+    "Se quiser reagendar para outro momento, é só me mandar uma mensagem por aqui que eu vejo um horário disponível para você 🌷",
   ].join("\n\n");
 }
 

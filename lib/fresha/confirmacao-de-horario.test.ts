@@ -239,6 +239,7 @@ describe("cancelamento, ao meio-dia da véspera", () => {
     await de("2026-12-28T12:00", "2026-12-28T12:10");
     expect(cancelados).toEqual(["a1"]);
     expect(de_tipo("cancelamento")).toHaveLength(1);
+    expect(de_tipo("cancelamento")[0]!.texto).toMatch(/foi cancelado[^]*reagendar para outro momento/);
     expect(de_tipo("cancelamento")[0]!.em.getTime()).toBeGreaterThanOrEqual(local("2026-12-28T12:00").getTime());
     expect(avisos).toHaveLength(1);
   });
