@@ -183,7 +183,7 @@ describe("aviso na véspera, a partir das 8h", () => {
     expect(de_tipo("aviso")).toHaveLength(0);
     await de("2026-12-28T08:00", "2026-12-28T09:00");
     expect(de_tipo("aviso")).toHaveLength(1);
-    expect(de_tipo("aviso")[0]!.texto).toMatch(/12 horas/);
+    expect(de_tipo("aviso")[0]!.texto).toMatch(/até o meio-dia de hoje/);
   });
 
   it("confirmou: nenhuma outra mensagem e nenhum cancelamento", async () => {
@@ -212,6 +212,13 @@ describe("aviso na véspera, a partir das 8h", () => {
     expect(envios).toHaveLength(1);
   });
 
+  it("depois das 10h não avisa mais: sobraria pouco tempo até o meio-dia", async () => {
+    await de("2026-12-28T10:00", "2026-12-28T21:00");
+    expect(envios).toHaveLength(1);
+    expect(cancelados).toHaveLength(0);
+    expect(avisos).toHaveLength(1);
+  });
+
   it("a equipe já falou com ela: não atropela", async () => {
     sinais[agenda[0]!.cliente] = { equipeFalou: true };
     await de("2026-12-28T08:00", "2026-12-28T21:00");
@@ -220,40 +227,39 @@ describe("aviso na véspera, a partir das 8h", () => {
   });
 });
 
-describe("cancelamento, 12 horas depois do aviso", () => {
+describe("cancelamento, ao meio-dia da véspera", () => {
   beforeEach(async () => {
     await de("2026-12-27T17:00", "2026-12-27T19:00");
     await de("2026-12-28T08:00", "2026-12-28T09:00");
   });
 
-  it("só depois das 12 horas; avisa a cliente e a equipe", async () => {
-    const prazo = de_tipo("aviso")[0]!.em.getTime() + 12 * 3_600_000;
-    await de("2026-12-28T09:01", "2026-12-28T19:59");
+  it("só a partir do meio-dia; avisa a cliente e a equipe", async () => {
+    await de("2026-12-28T09:01", "2026-12-28T11:59");
     expect(cancelados).toHaveLength(0);
-    await de("2026-12-28T20:00", "2026-12-28T21:00");
+    await de("2026-12-28T12:00", "2026-12-28T12:10");
     expect(cancelados).toEqual(["a1"]);
     expect(de_tipo("cancelamento")).toHaveLength(1);
-    expect(de_tipo("cancelamento")[0]!.em.getTime()).toBeGreaterThanOrEqual(prazo);
+    expect(de_tipo("cancelamento")[0]!.em.getTime()).toBeGreaterThanOrEqual(local("2026-12-28T12:00").getTime());
     expect(avisos).toHaveLength(1);
   });
 
   it("confirmou no último minuto: não cancela", async () => {
-    await de("2026-12-28T09:01", "2026-12-28T19:58");
+    await de("2026-12-28T09:01", "2026-12-28T11:58");
     confirmar(0);
-    await de("2026-12-28T19:59", "2026-12-28T21:30");
+    await de("2026-12-28T11:59", "2026-12-28T21:30");
     expect(cancelados).toHaveLength(0);
     expect(envios).toHaveLength(2);
   });
 
   it.each<[string, Partial<Sinais>]>([
-    ["respondeu qualquer coisa", { respondeuEm: local("2026-12-28T12:00") }],
+    ["respondeu qualquer coisa", { respondeuEm: local("2026-12-28T10:00") }],
     ["a equipe assumiu", { equipeFalou: true }],
     ["há mensagem de número sem identificação", { semIdentificar: true }],
     ["o aviso não chegou ao celular", { avisoEntregue: false }],
     ["o WhatsApp caiu no meio", { canalEstavel: false }],
   ])("%s: não cancela e chama a equipe", async (_n, s) => {
     sinais[agenda[0]!.cliente] = s;
-    await de("2026-12-28T19:50", "2026-12-28T21:30");
+    await de("2026-12-28T11:50", "2026-12-28T13:30");
     expect(cancelados).toHaveLength(0);
     expect(avisos).toHaveLength(1);
   });
@@ -267,7 +273,7 @@ describe("cancelamento, 12 horas depois do aviso", () => {
 
   it("de duas no mesmo telefone, cancela só a que não confirmou", async () => {
     agenda = [cliente(1, ag("a1", "10:00", "CONFIRMED", "Ana"), ag("a2", "10:30", "UNCONFIRMED", "Bia"))];
-    await de("2026-12-28T20:00", "2026-12-28T21:00");
+    await de("2026-12-28T12:00", "2026-12-28T12:30");
     expect(cancelados).toEqual(["a2"]);
   });
 });
@@ -291,7 +297,7 @@ describe("curtida no lembrete", () => {
   it("curtiu o aviso da véspera: não cancela", async () => {
     await de("2026-12-28T08:00", "2026-12-28T09:00");
     curtiram = [agenda[0]!.cliente];
-    await de("2026-12-28T19:00", "2026-12-28T21:30");
+    await de("2026-12-28T11:50", "2026-12-28T21:30");
     expect(cancelados).toHaveLength(0);
     expect(de_tipo("confirmacao")).toHaveLength(1);
   });

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
  *
  *   dois dias antes, 17h      → lembrete a quem ainda não está confirmada na agenda da Fresha;
  *   véspera, a partir das 8h  → aviso de cancelamento a quem ficou em silêncio;
- *   12 horas depois do aviso  → cancela e avisa a cliente e a equipe.
+ *   véspera, ao meio-dia      → cancela e avisa a cliente e a equipe.
  *
  * A rotina só age sobre SILÊNCIO comprovado. Quem confirmou não recebe mais nada, e qualquer dúvida
  * (respondeu sem confirmar, a equipe assumiu, o aviso não chegou, o WhatsApp caiu) vai para a equipe:
@@ -17,7 +17,6 @@ import { createHash } from "node:crypto";
 export const FUSO_DO_SALAO = "America/Campo_Grande";
 const MINUTO = 60_000;
 const DIA_MS = 24 * 60 * MINUTO;
-const PRAZO_DO_AVISO_MS = 12 * 60 * MINUTO;
 /** Tempo para a Ravena ler a resposta que acabou de chegar e registrar na agenda. */
 const ESPERA_A_RAVENA_MS = 10 * MINUTO;
 const ORCAMENTO_DA_RODADA_MS = 50_000;
@@ -25,8 +24,9 @@ const ORCAMENTO_DA_RODADA_MS = 50_000;
 /** Minutos do dia, na hora do salão. O fim é o limite para recuperar atraso, não a hora prevista. */
 const JANELA = {
   lembrete: { de: 17 * 60, ate: 20 * 60 },
-  aviso: { de: 8 * 60, ate: 11 * 60 },
-  cancelamento: { ate: 22 * 60 },
+  // Até as 10h: avisada depois disso, ela teria menos de duas horas para responder.
+  aviso: { de: 8 * 60, ate: 10 * 60 },
+  cancelamento: { de: 12 * 60, ate: 22 * 60 },
 };
 
 export interface AgendamentoDaLinha {
@@ -128,6 +128,9 @@ function noSalao(instante: Date): { dia: string; minutos: number } {
   const t = instante.toLocaleString("sv-SE", { timeZone: FUSO_DO_SALAO });
   return { dia: t.slice(0, 10), minutos: Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16)) };
 }
+/** O meio-dia do salão no mesmo dia: até lá ela pode responder ao aviso. */
+const meioDiaDe = (em: Date) =>
+  new Date(em.getTime() - (em.getTime() % MINUTO) + (JANELA.cancelamento.de - noSalao(em).minutos) * MINUTO);
 const maisDias = (dia: string, n: number) =>
   new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 
@@ -179,7 +182,7 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
     return [
       ola,
       `Ainda não recebi a sua confirmação do horário de amanhã, ${quando}.`,
-      "Se eu não tiver a sua resposta em até 12 horas, ele será cancelado automaticamente.",
+      "Se eu não tiver a sua resposta até o meio-dia de hoje, ele será cancelado automaticamente.",
       "Posso confirmar a sua presença?",
     ].join("\n\n");
   }
@@ -369,7 +372,7 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
           ...carimbo,
           status: "avisada",
           aviso_em: em.toISOString(),
-          prazo_em: new Date(em.getTime() + PRAZO_DO_AVISO_MS).toISOString(),
+          prazo_em: meioDiaDe(em).toISOString(),
         }
       : { ...carimbo, status: "cancelando" };
     if (!(await p.mudar(l, mudanca))) {
