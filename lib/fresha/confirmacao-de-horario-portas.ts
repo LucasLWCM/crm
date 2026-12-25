@@ -5,7 +5,7 @@ import { encaminharAgendamento, idDaOcorrencia } from "@/lib/agendamento-mensage
 import { idsDoContatoEGemeos } from "@/lib/channels/contato-por-telefone";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 
-import type { LinhaDaAgenda, Pendencia, Portas } from "./confirmacao-de-horario";
+import { curtidaPositiva, type LinhaDaAgenda, type Pendencia, type Portas } from "./confirmacao-de-horario";
 import { fetchFreshaJson } from "./sync-catalogo";
 
 /** O mundo real da rotina de confirmação: banco, agenda da Fresha e WhatsApp. */
@@ -180,6 +180,53 @@ export function portasReais(admin: SupabaseClient, organizationId: string): Port
       }
     },
 
+    curtidas: async (linhas) => {
+      const daMensagem = new Map(
+        linhas.flatMap((l) => (["lembrete", "aviso"] as const).map((t) => [idDaOcorrencia(l.id, t), l] as const)),
+      );
+      const reacoes =
+        lido(
+          await admin
+            .from("messages")
+            .select("id, metadata, reply_to_message_id")
+            .eq("organization_id", organizationId)
+            .eq("type", "reaction")
+            .eq("direction", "inbound")
+            .in("reply_to_message_id", [...daMensagem.keys()]),
+        ) ?? [];
+      const curtiram = new Set<string>();
+      for (const r of reacoes) {
+        const linha = daMensagem.get(r.reply_to_message_id as string);
+        const emoji = (r.metadata as { reaction?: { emoji?: unknown } } | null)?.reaction?.emoji;
+        if (!linha?.contact_id || !curtidaPositiva(emoji)) continue;
+        // "Não vou conseguir" escrito DEPOIS da curtida vale mais que ela: quem cuida é a Ravena.
+        const contatos = await idsDoContatoEGemeos(admin, organizationId, linha.contact_id);
+        const [ultima] =
+          lido(
+            await admin
+              .from("messages")
+              .select("id")
+              .eq("organization_id", organizationId)
+              .in("contact_id", contatos)
+              .eq("direction", "inbound")
+              .order("created_at", { ascending: false })
+              .limit(1),
+          ) ?? [];
+        if (ultima?.id === r.id) curtiram.add(linha.id);
+      }
+      return [...curtiram];
+    },
+    confirmar: async (id) => {
+      const caminho = api(`/agendamentos/${encodeURIComponent(id)}`);
+      await fetch(`${caminho}/status`, {
+        method: "POST",
+        headers: { "x-api-key": chave(), "content-type": "application/json" },
+        body: JSON.stringify({ status: "confirmado" }),
+        signal: AbortSignal.timeout(20_000),
+      }).catch(() => null);
+      const r = await fetchFreshaJson<{ status?: string }>(caminho, chave());
+      return r.ok && r.data.status === "CONFIRMED";
+    },
     cancelar: async (id) => {
       const caminho = api(`/agendamentos/${encodeURIComponent(id)}`);
       await fetch(`${caminho}/cancelar`, {

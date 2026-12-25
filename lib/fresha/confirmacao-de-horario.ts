@@ -72,7 +72,7 @@ export interface Pendencia {
   conversation_id?: string | null;
 }
 
-export type TipoDeEnvio = "lembrete" | "aviso" | "cancelamento";
+export type TipoDeEnvio = "lembrete" | "aviso" | "cancelamento" | "confirmacao";
 
 /** O que aconteceu na conversa depois do lembrete. */
 export interface Sinais {
@@ -105,12 +105,16 @@ export interface Portas {
     tipo: TipoDeEnvio,
     texto: string,
   ): Promise<{ ok: true } | { ok: false; motivo: string }>;
+  /** Das linhas dadas, as que têm como ÚLTIMA resposta da cliente uma curtida no lembrete ou no aviso. */
+  curtidas(linhas: Pendencia[]): Promise<string[]>;
+  confirmar(agendamentoId: string): Promise<boolean>;
   cancelar(agendamentoId: string): Promise<boolean>;
   avisarEquipe(linha: Pendencia, titulo: string, corpo: string): Promise<void>;
 }
 
 export interface ResultadoDaRodada {
   lembretes: number;
+  curtidas: number;
   avisos: number;
   cancelados: number;
   para_equipe: number;
@@ -126,6 +130,12 @@ function noSalao(instante: Date): { dia: string; minutos: number } {
 }
 const maisDias = (dia: string, n: number) =>
   new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
+
+const CURTIDAS = new Set("👍❤🩷🧡💛💚💙🩵💜🤎🖤🩶🤍💖💗💓💞💕💘💝🙏👌✅☑✔🙌👏🤝💯🥰😍😘😊☺🤗😉😁😀😃😄🌷🌹🌸".match(/./gu));
+
+/** A curtida que vale como "sim". Qualquer outra só conta como resposta, e a equipe decide. */
+export const curtidaPositiva = (emoji: unknown): boolean =>
+  typeof emoji === "string" && CURTIDAS.has(emoji.trim().replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F]/gu, ""));
 
 /** Quem ainda não confirmou. Um serviço confirmado vale para todos os da mesma pessoa no dia. */
 export function semConfirmar(linha: LinhaDaAgenda): AgendamentoDaLinha[] {
@@ -153,6 +163,7 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
   const semana = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" }).format(new Date(`${dia}T12:00:00Z`));
   const data = `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
   const quando = `*${semana}, dia ${data}, ${horarios(pendentes)}*`;
+  if (tipo === "confirmacao") return `Prontinho${nome}! Está tudo certo com o seu agendamento: ${quando}. Te esperamos 🤎`;
   const ola = [`Oi${nome}! Tudo bem? 🤎`, `Olá${nome}! Tudo bem com você? 🤎`, `Oi${nome}, como você está? 🤎`][
     sorteio(`${semente}:${tipo}`, 3)
   ]!;
@@ -181,6 +192,7 @@ export function textoDe(tipo: TipoDeEnvio, dia: string, pendentes: AgendamentoDa
 
 const MOTIVOS: Record<string, string> = {
   respondeu_sem_confirmar: "Ela respondeu, mas o horário não ficou confirmado na agenda. Leia a conversa e confirme ou cancele.",
+  curtida_sem_gravar: "Ela curtiu o lembrete, mas a Fresha não aceitou a confirmação. Confirme na agenda e avise a cliente.",
   equipe_falou: "Alguém da equipe falou com ela depois do lembrete, então a rotina parou. Confirme ou cancele na agenda.",
   sem_identificar: "Chegou mensagem de um número que o WhatsApp não identificou, e pode ser dela. Confira antes de cancelar.",
   aviso_nao_entregue: "O aviso não chegou ao celular dela. Tente por ligação antes de cancelar.",
@@ -244,7 +256,7 @@ async function planejar(p: Portas): Promise<void> {
 }
 
 export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
-  const feito: ResultadoDaRodada = { lembretes: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
+  const feito: ResultadoDaRodada = { lembretes: 0, curtidas: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
   const inicio = p.agora().getTime();
   await planejar(p);
 
@@ -258,6 +270,35 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
       MOTIVOS[motivo] ?? `A mensagem de confirmação não saiu (${motivo}). Fale com ela por outro caminho.`,
     );
   };
+
+  /** O dia dela lido agora: a lista diz quais são, e a consulta de cada um diz como está. */
+  const lerAgora = async (l: Pendencia): Promise<LinhaDaAgenda | undefined> => {
+    const lida = (await p.agendaDoDia(l.dia)).find((x) => x.cliente === l.cliente);
+    const agendamentos: AgendamentoDaLinha[] = [];
+    for (const a of lida?.agendamentos ?? []) {
+      const status = await p.statusAgora(a.agendamento_id);
+      if (status !== "CANCELLED") agendamentos.push({ ...a, status });
+    }
+    return lida && agendamentos.length > 0 ? { ...lida, agendamentos } : undefined;
+  };
+
+  // Curtida primeiro, e a qualquer hora: é resposta a ela, não disparo, e tem de valer antes do aviso.
+  const esperando = (await p.abertas()).filter((l) => l.status === "lembrada" || l.status === "avisada");
+  const curtiram = esperando.length > 0 ? await p.curtidas(esperando) : [];
+  for (const l of esperando.filter((x) => curtiram.includes(x.id))) {
+    const linha = await lerAgora(l);
+    const pendentes = linha ? semConfirmar(linha) : [];
+    if (!linha || pendentes.length === 0) continue; // o passo normal encerra a linha
+    let todos = true;
+    for (const a of pendentes) todos = (await p.confirmar(a.agendamento_id)) && todos;
+    if (!todos) {
+      await passarParaEquipe(l, "curtida_sem_gravar");
+      continue;
+    }
+    if (!(await p.mudar(l, { status: "confirmada", motivo: "curtida" }))) continue;
+    feito.curtidas++;
+    await p.enviar(l, linha, "confirmacao", textoDe("confirmacao", l.dia, pendentes, l.id));
+  }
 
   /** Adiadas nesta rodada: a próxima, daqui a um minuto, olha de novo. */
   const adiadas = new Set<string>();
@@ -283,13 +324,7 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
       if (!(await p.canalPronto())) return feito;
     }
 
-    const lida = (await p.agendaDoDia(l.dia)).find((x) => x.cliente === l.cliente);
-    const agendamentos: AgendamentoDaLinha[] = [];
-    for (const a of lida?.agendamentos ?? []) {
-      const status = await p.statusAgora(a.agendamento_id);
-      if (status !== "CANCELLED") agendamentos.push({ ...a, status });
-    }
-    const linha = lida && agendamentos.length > 0 ? { ...lida, agendamentos } : undefined;
+    const linha = await lerAgora(l);
     const pendentes = linha ? semConfirmar(linha) : [];
     if (!linha || pendentes.length === 0) {
       await p.mudar(l, { status: linha ? "confirmada" : "sem_efeito" });

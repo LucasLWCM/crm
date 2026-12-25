@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  curtidaPositiva,
   rodarConfirmacoes,
   type AgendamentoDaLinha,
   type LinhaDaAgenda,
@@ -26,6 +27,8 @@ let falhaNoEnvio: string | null;
 let canal: boolean;
 /** O que a consulta individual diz quando a lista da Fresha ainda está atrasada. */
 let jaMudou: Record<string, string>;
+let curtiram: string[];
+let freshaRecusa: boolean;
 
 const ag = (id: string, hora = "10:00", status = "UNCONFIRMED", nome = "Ana", cliente_id = id): AgendamentoDaLinha => ({
   agendamento_id: id, cliente_id, nome, hora, status,
@@ -65,6 +68,12 @@ function portas(): Portas {
       envios.push({ cliente: l.cliente, tipo, texto, em: new Date(relogio) });
       return { ok: true };
     },
+    curtidas: async (ls) => ls.filter((l) => curtiram.includes(l.cliente)).map((l) => l.id),
+    confirmar: async (id) => {
+      if (freshaRecusa) return false;
+      agenda.flatMap((l) => l.agendamentos).find((a) => a.agendamento_id === id)!.status = "CONFIRMED";
+      return true;
+    },
     cancelar: async (id) => {
       cancelados.push(id);
       return true;
@@ -91,6 +100,8 @@ beforeEach(() => {
   falhaNoEnvio = null;
   canal = true;
   jaMudou = {};
+  curtiram = [];
+  freshaRecusa = false;
 });
 
 describe("lembrete, dois dias antes", () => {
@@ -258,6 +269,53 @@ describe("cancelamento, 12 horas depois do aviso", () => {
     agenda = [cliente(1, ag("a1", "10:00", "CONFIRMED", "Ana"), ag("a2", "10:30", "UNCONFIRMED", "Bia"))];
     await de("2026-12-28T20:00", "2026-12-28T21:00");
     expect(cancelados).toEqual(["a2"]);
+  });
+});
+
+describe("curtida no lembrete", () => {
+  beforeEach(() => de("2026-12-27T17:00", "2026-12-27T19:00"));
+
+  it("confirma na agenda, diz que está tudo certo uma vez e encerra", async () => {
+    curtiram = [agenda[0]!.cliente];
+    await de("2026-12-27T21:00", "2026-12-27T21:03");
+    expect(agenda[0]!.agendamentos[0]!.status).toBe("CONFIRMED");
+    expect(de_tipo("confirmacao")).toHaveLength(1);
+    expect(de_tipo("confirmacao")[0]!.texto).toMatch(/tudo certo com o seu agendamento/);
+    expect(de_tipo("confirmacao")[0]!.texto).toMatch(/terça-feira, dia 29\/12, às 10h/);
+    await de("2026-12-28T08:00", "2026-12-28T21:30");
+    expect(envios).toHaveLength(2);
+    expect(cancelados).toHaveLength(0);
+    expect(avisos).toHaveLength(0);
+  });
+
+  it("curtiu o aviso da véspera: não cancela", async () => {
+    await de("2026-12-28T08:00", "2026-12-28T09:00");
+    curtiram = [agenda[0]!.cliente];
+    await de("2026-12-28T19:00", "2026-12-28T21:30");
+    expect(cancelados).toHaveLength(0);
+    expect(de_tipo("confirmacao")).toHaveLength(1);
+  });
+
+  it("duas rodadas ao mesmo tempo respondem uma vez só", async () => {
+    curtiram = [agenda[0]!.cliente];
+    await Promise.all([rodarConfirmacoes(portas()), rodarConfirmacoes(portas())]);
+    expect(de_tipo("confirmacao")).toHaveLength(1);
+  });
+
+  it("a Fresha recusou: não diz que está certo, não cancela e chama a equipe", async () => {
+    curtiram = [agenda[0]!.cliente];
+    sinais[agenda[0]!.cliente] = { respondeuEm: local("2026-12-27T20:59") };
+    freshaRecusa = true;
+    await de("2026-12-27T21:00", "2026-12-27T21:03");
+    await de("2026-12-28T08:00", "2026-12-28T21:30");
+    expect(envios).toHaveLength(1);
+    expect(cancelados).toHaveLength(0);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("vale joinha e coração de qualquer cor; carinha triste e joinha para baixo não", () => {
+    for (const e of ["👍", "👍🏽", "❤️", "❤", "🤎", "🙏🏻", "👌", "✅", "🥰", "😍"]) expect(curtidaPositiva(e), e).toBe(true);
+    for (const e of ["👎", "😢", "😮", "😂", "", null, "sim"]) expect(curtidaPositiva(e), String(e)).toBe(false);
   });
 });
 

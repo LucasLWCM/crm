@@ -22,7 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
-const NADA = { lembretes: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
+const NADA = { lembretes: 0, curtidas: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
 const REF_DA_FALHA = "confirmacao_de_horario";
 
 async function handle(req: NextRequest): Promise<Response> {
