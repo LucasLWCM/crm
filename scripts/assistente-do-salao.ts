@@ -54,7 +54,7 @@ async function main() {
     lido(
       await admin
         .from("channel_sessions")
-        .update({ metadata: { ...((canal.metadata as Record<string, unknown> | null) ?? {}), ...MARCA_DO_SALAO } })
+        .update({ display_name: "Salão", metadata: { ...((canal.metadata as Record<string, unknown> | null) ?? {}), ...MARCA_DO_SALAO } })
         .eq("organization_id", orgId)
         .eq("id", canal.id)
         .select("id")

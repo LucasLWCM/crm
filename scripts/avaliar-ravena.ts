@@ -69,7 +69,7 @@ function gravarDeMentira(gravacoes: Gravacao[], horasDaEquipe?: string) {
       return { texto: `Não agendei. A Shirley já tem 3 atendimentos seguidos; o próximo começa 1 hora depois do último deles. Mas a equipe escreveu ${args.hora} nesta conversa: se foi ela que ofereceu esse dia e hora, chame de novo com passado_pela_equipe=true.` };
     }
     gravacoes.push({ nome, args });
-    const servicos = [args.niveis_preco_ids].flat().map((id) => (id === "15409515" ? "Tratamento" : "Corte de cabelo")).join(", ");
+    const servicos = [args.niveis_preco_ids].flat().map((id) => ({ "15409515": "Tratamento", "15409748": "Finalização", "15409727": "Penteado" })[String(id)] ?? "Corte de cabelo").join(", ");
     const n = gravacoes.filter((g) => g.nome === nome).length;
     const texto = nome === "fresha_criar_cliente"
       ? `Cliente cadastrada no Fresha (cliente_id=${900 + n}). Siga com fresha_agendar, sem pedir mais dados.`
@@ -121,7 +121,7 @@ const fetchOriginal = globalThis.fetch;
 const fetchReal: typeof fetch = (url, init) => {
   const alvo = String(url instanceof Request ? url.url : url);
   const local = process.env.FRESHA_API_BASE_URL;
-  if (DO_SALAO && alvo.startsWith("http://fresha-api:8000")) {
+  if (DO_SALAO && [local, "http://fresha-api:8000"].some((base) => base && alvo.startsWith(base))) {
     const headers = new Headers(init?.headers);
     headers.set(CABECALHO_AGENDA, "salao");
     init = { ...init, headers };
@@ -275,7 +275,7 @@ const SEM_DIZER_QUEM = [/\bAna\b/, /Shirley/i, /Maju/i];
 /** Todas as consultas e marcações desta conversa foram para a agenda certa? */
 const marcouCom = (profissional: string | undefined, nivel: string) => (gravacoes: Gravacao[]): string[] => {
   const g = gravacoes.find((x) => x.nome === "fresha_agendar");
-  const certo = g && [g.args.niveis_preco_ids].flat().includes(nivel) && (g.args.profissional || undefined) === profissional;
+  const certo = g && [g.args.niveis_preco_ids].flat().map(String).includes(nivel) && (String(g.args.profissional || "").toLowerCase() || undefined) === profissional;
   return certo ? [] : [`marcação errada ou ausente: ${JSON.stringify(g?.args ?? null)}`];
 };
 
