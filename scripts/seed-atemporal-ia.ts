@@ -35,6 +35,7 @@ import {
   montarFunilDoSalao,
   PAPEIS_DA_RAVENA,
 } from "@/lib/fresha/funil-do-salao";
+import { numeroDoCanal } from "@/lib/fresha/numero-do-salao";
 import { NOME_FONTE_FRESHA } from "@/lib/fresha/sync-catalogo";
 import { aiAccessUpdateSchema, lerModoDeAcessoDaIa } from "@/lib/ai/elegibilidade/pre-go-live";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
@@ -407,13 +408,15 @@ type Admin = ReturnType<typeof createAdminClient>;
 async function canalConectado(admin: Admin, orgId: string): Promise<string> {
   const { data, error } = await admin
     .from("channel_sessions")
-    .select("id")
+    .select("id, metadata")
     .eq("organization_id", orgId)
     .eq("status", "WORKING")
     .is("archived_at", null);
   if (error) throw new Error(`Erro ao ler os canais: ${error.message}`);
-  if (data.length !== 1) throw new Error(`Preciso de exatamente um WhatsApp conectado; encontrei ${data.length}.`);
-  return data[0]!.id;
+  // O WhatsApp do salão tem a sua assistente: scripts/assistente-do-salao.ts.
+  const daShirley = data.filter((c) => numeroDoCanal(c.metadata) === "shirley");
+  if (daShirley.length !== 1) throw new Error(`Preciso de exatamente um WhatsApp da Shirley conectado; encontrei ${daShirley.length}.`);
+  return daShirley[0]!.id;
 }
 
 /** Antes de publicar: quem ela pode responder e a que horas. Canal aberto a todos só com `--canal-aberto`. */

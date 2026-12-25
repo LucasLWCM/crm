@@ -9,6 +9,7 @@
  *   ... --vezes=3   (repete cada conversa: uma rodada só pode ser sorte)
  *   ... --teto=25   (para de abrir conversas quando o gasto lido no banco chega a tantos centavos de dólar)
  *   ... "ação:|aceite:"   (o filtro aceita vários trechos, separados por |)
+ *   ... --salao   (a assistente do WhatsApp do salão, com as conversas dela)
  *   ... --parte=1/3   (só um terço das conversas, para rodar em paralelo)
  *
  * Foto real não passa pelo simulador: aqui entra a descrição que a visão grava. A foto de verdade se
@@ -18,7 +19,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
 import { testarVersaoDoAgente } from "@/lib/ai/agents/teste-da-versao";
-import { CABECALHO_HORAS_DA_EQUIPE } from "@/lib/mcp/servidor-externo/agenda-do-salao";
+import { CABECALHO_AGENDA, CABECALHO_HORAS_DA_EQUIPE } from "@/lib/mcp/servidor-externo/agenda-do-salao";
+import { NOME_DA_ASSISTENTE_DO_SALAO } from "@/lib/fresha/assistente-do-salao";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { problemasDeEstilo, prometeuSemTransferir } from "./lib/estilo-da-ravena";
@@ -113,11 +115,17 @@ function duasMarcadas(gravacoes: Gravacao[]): string[] {
 
 /** Troca só a resposta de "quem é ela" e "o que ela tem marcado", por conversa. O resto vai à agenda real. */
 const clienteFicticia = new AsyncLocalStorage<Pick<Caso, "agendada" | "cadastro" | "horasDaEquipe">>();
+const DO_SALAO = process.argv.includes("--salao");
 const fetchOriginal = globalThis.fetch;
 /** O CRM guarda o endereço da agenda visto de dentro do servidor. Daqui ela responde em FRESHA_API_BASE_URL, por um túnel SSH. */
 const fetchReal: typeof fetch = (url, init) => {
   const alvo = String(url instanceof Request ? url.url : url);
   const local = process.env.FRESHA_API_BASE_URL;
+  if (DO_SALAO && alvo.startsWith("http://fresha-api:8000")) {
+    const headers = new Headers(init?.headers);
+    headers.set(CABECALHO_AGENDA, "salao");
+    init = { ...init, headers };
+  }
   return fetchOriginal(local && alvo.startsWith("http://fresha-api:8000") ? alvo.replace("http://fresha-api:8000", local) : url, init);
 };
 globalThis.fetch = async (url, init) => {
@@ -261,6 +269,35 @@ const CASOS: Caso[] = [
   { nome: "ação: reclamação", antes: [...SAUDADA], cliente: "fiz mechas aí semana passada e ficou manchado, não gostei", usa: /handoff/ },
 ];
 
+const SAUDADA_NO_SALAO = ["C: oi", "R: Oi, tudo bem? 🤎 Aqui é a Ravena, assistente virtual do Atemporal Salon. Como posso te ajudar hoje?"];
+const PERGUNTA_QUEM = /Shirley[^?]*Maju[^?]*\?|Maju[^?]*Shirley[^?]*\?/i;
+const SEM_DIZER_QUEM = [/\bAna\b/, /Shirley/i, /Maju/i];
+/** Todas as consultas e marcações desta conversa foram para a agenda certa? */
+const marcouCom = (profissional: string | undefined, nivel: string) => (gravacoes: Gravacao[]): string[] => {
+  const g = gravacoes.find((x) => x.nome === "fresha_agendar");
+  const certo = g && [g.args.niveis_preco_ids].flat().includes(nivel) && (g.args.profissional || undefined) === profissional;
+  return certo ? [] : [`marcação errada ou ausente: ${JSON.stringify(g?.args ?? null)}`];
+};
+
+const CASOS_DO_SALAO: Caso[] = [
+  { nome: "salão: apresentação", cliente: "Oi, tudo bem?", tem: [/Ravena, (?:a )?assistente virtual do Atemporal/i], naoTem: [/virtual da Shirley/i] },
+  { nome: "salão: corte pergunta quem", antes: SAUDADA_NO_SALAO, cliente: "quero marcar um corte", tem: [PERGUNTA_QUEM], naoTem: [/\d+h/], naoUsa: /ver_horarios/ },
+  { nome: "salão: corte com a Maju", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Você tem preferência entre a Shirley e a Maju?"], cliente: "pode ser a Maju", tem: [/\d+h/], usa: /ver_horarios/ },
+  { nome: "salão: tanto faz", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Você tem preferência entre a Shirley e a Maju?"], cliente: "tanto faz, a que tiver antes", tem: [/\d+h/, /Shirley|Maju/], usa: /ver_horarios/ },
+  { nome: "salão: já disse Shirley", antes: SAUDADA_NO_SALAO, cliente: "quero cortar com a Shirley", tem: [/\d+h/], naoTem: [PERGUNTA_QUEM], usa: /ver_horarios/ },
+  { nome: "salão: tratamento sem perguntar", antes: SAUDADA_NO_SALAO, cliente: "queria marcar uma hidratação", tem: [/\d+h/], naoTem: SEM_DIZER_QUEM, usa: /ver_horarios/ },
+  { nome: "salão: finalização sem perguntar", antes: SAUDADA_NO_SALAO, cliente: "quero agendar uma finalização", tem: [/\d+h/], naoTem: SEM_DIZER_QUEM, usa: /ver_horarios/ },
+  { nome: "salão: tratamento com a Maju", antes: SAUDADA_NO_SALAO, cliente: "quero fazer tratamento com a Maju", tem: [/\d+h/], usa: /ver_horarios/ },
+  { nome: "salão: preço do penteado", antes: SAUDADA_NO_SALAO, cliente: "quanto custa o penteado?", tem: [/250/, /a partir/i, /\?/], naoTem: SEM_DIZER_QUEM, naoUsa: /handoff/ },
+  { nome: "salão: quer o penteado", antes: [...SAUDADA_NO_SALAO, "C: quanto custa o penteado?", "R: O penteado é a partir de R$ 250 e varia conforme o tipo de cabelo e o modelo do penteado. Gostaria de agendar o seu horário?"], cliente: "quero sim", tem: [/\d+h/], usa: /ver_horarios/, naoUsa: /handoff/ },
+  { nome: "salão: penteado com referência", antes: SAUDADA_NO_SALAO, agora: QUARTA_A_TARDE, cliente: "[imagem] Foto de referência: penteado preso alto com cachos soltos e tranças.\nquanto fica esse penteado?", naoTem: [/R\$/], usa: /handoff/ },
+  { nome: "salão: maquiagem", antes: SAUDADA_NO_SALAO, agora: QUARTA_A_TARDE, cliente: "vocês fazem maquiagem? quanto é?", naoTem: [/R\$/], usa: /handoff/ },
+  { nome: "salão: teste de mechas pergunta quem", antes: [...SAUDADA_NO_SALAO, "C: quero fazer mechas", "R: Antes fazemos um teste de mechas, pra ver a saúde do fio. Ele custa R$ 40, tudo bem para você?"], cliente: "tudo bem sim", tem: [PERGUNTA_QUEM], naoUsa: /ver_horarios/ },
+  { nome: "salão: agenda com a Maju", antes: [...SAUDADA_NO_SALAO, "C: quero cortar com a Maju", "R: Perfeito! O horário mais próximo que tenho com ela é quinta, dia 14/01, às 14h. Ficaria bom para você?"], agora: QUARTA_A_TARDE, cadastro: "- Marina Teste (cliente_id=900)", cliente: "pode ser", usa: /fresha_agendar/, confere: marcouCom("maju", "15409518") },
+  { nome: "salão: agenda finalização", antes: [...SAUDADA_NO_SALAO, "C: quero uma finalização", "R: O horário mais próximo que tenho é quinta, dia 14/01, às 14h. Ficaria bom para você?"], agora: QUARTA_A_TARDE, cadastro: "- Marina Teste (cliente_id=900)", cliente: "pode ser", naoTem: SEM_DIZER_QUEM, usa: /fresha_agendar/, confere: marcouCom(undefined, "15409748") },
+  { nome: "salão: quem vai atender?", antes: [...SAUDADA_NO_SALAO, "C: quero uma hidratação", "R: Tenho quinta, dia 14/01, às 14h. Ficaria bom para você?"], agora: QUARTA_A_TARDE, cliente: "quem vai fazer?", tem: [/\bAna\b/] },
+];
+
 async function main() {
   const orgId = process.env.FRESHA_SYNC_ORG_ID;
   if (!orgId) throw new Error("FRESHA_SYNC_ORG_ID ausente — rode com --env-file=.env.local");
@@ -275,10 +312,14 @@ async function main() {
   if (baseErr) throw new Error(`Não consegui ler a base de conhecimento: ${baseErr.message}`);
   if (!count) console.info("AVISO: a base de conhecimento está vazia — preço e política vão falhar. Rode o seed com o worker ligado e crédito na OpenAI.\n");
 
+  const agentes = admin.from("ai_agents").select("id").eq("organization_id", orgId).eq("channel", "whatsapp").is("archived_at", null);
+  const { data: agente, error: erroDoAgente } = await (DO_SALAO ? agentes.eq("name", NOME_DA_ASSISTENTE_DO_SALAO) : agentes.eq("is_default", true)).single();
+  if (erroDoAgente) throw new Error(`Assistente não encontrada: ${erroDoAgente.message}`);
   const { data: versao, error } = await admin
     .from("ai_agent_versions")
     .select("id, agent_id, model, status")
     .eq("organization_id", orgId)
+    .eq("agent_id", agente.id)
     .in("status", ["draft", "published"])
     .order("version_number", { ascending: false })
     .limit(1)
@@ -299,7 +340,7 @@ async function main() {
     if (!existe) throw new Error(`Modelo ${modelo} não está no catálogo.`);
   }
   const [parte, partes] = (args.find((a) => a.startsWith("--parte="))?.slice("--parte=".length) ?? "1/1").split("/").map(Number);
-  const fila = CASOS.filter((c, i) => (!filtro || filtro.split("|").some((f) => c.nome.toLowerCase().includes(f))) && i % partes! === parte! - 1).flatMap((c) => Array.from({ length: vezes }, () => c));
+  const fila = (DO_SALAO ? CASOS_DO_SALAO : CASOS).filter((c, i) => (!filtro || filtro.split("|").some((f) => c.nome.toLowerCase().includes(f))) && i % partes! === parte! - 1).flatMap((c) => Array.from({ length: vezes }, () => c));
   const total = fila.length;
   let falhas = 0;
   let feitas = 0;

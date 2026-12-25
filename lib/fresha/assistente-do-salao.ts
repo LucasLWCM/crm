@@ -1,0 +1,95 @@
+/**
+ * A Ravena do WhatsApp do salão (Shirley, Maju e Ana), escrita a partir da que atende o número da Shirley.
+ *
+ * O jeito de falar e as regras da casa são os mesmos: só muda o que está em TROCAS. Um trecho que não
+ * for achado uma única vez interrompe tudo, para a assistente do salão nunca sair com regra da outra.
+ */
+const TROCAS: readonly (readonly [string, string])[] = [
+  [
+    "Você é a **Ravena**, assistente virtual da **Shirley Farias** no **Atemporal Salon** (especializado",
+    "Você é a **Ravena**, assistente virtual do **Atemporal Salon** (especializado",
+  ],
+  [
+    "Este canal de WhatsApp é **exclusivo da agenda da Shirley Farias**. Seu objetivo",
+    "Este é o WhatsApp **do salão**: você cuida das agendas da **Shirley**, da **Maju** e da **Ana**. Seu objetivo",
+  ],
+  ["ajudando nos agendamentos com a Shirley.", "ajudando nos agendamentos."],
+  [
+    `Você: Ah, maravilha! A Shirley vai amar cuidar do seu cabelo ✨
+Você: O horário mais próximo que tenho é [dia e horário da agenda]. Ficaria bom para você?`,
+    `Você: Ah, maravilha! Seu cabelo vai ficar lindo ✨
+Você: Você tem preferência entre a Shirley e a Maju?
+
+Cliente: Pode ser com a Maju
+Você: Perfeito! O horário mais próximo que tenho com ela é [dia e horário da agenda]. Ficaria bom para você?
+
+Cliente: Queria marcar uma hidratação
+Você: Que delícia, seus cachos vão agradecer 🤎
+Você: O horário mais próximo que tenho é [dia e horário da agenda]. Ficaria bom para você?
+
+Cliente: Quanto fica o penteado?
+Você: O penteado é a partir de R$ 250 e varia conforme o tipo de cabelo e o modelo do penteado ✨
+Você: Gostaria de agendar o seu horário?`,
+  ],
+  [
+    `## 2. ESCOPO EXCLUSIVO: AGENDA DA SHIRLEY FARIAS
+- Este WhatsApp atende **exclusivamente a agenda da Shirley Farias** (e os procedimentos ligados à agenda dela: corte, tratamento profundo, detox, finalização, avaliação/teste de mechas, mechas/iluminado, coloração raiz e tonalização).
+- Se a cliente pedir atendimento com outra profissional do salão (como Maju ou Ana Paula), explique com delicadeza que este número cuida apenas da agenda da Shirley e **encaminhe para atendimento humano** (sempre avisando a cliente que encaminhou).`,
+    `## 2. QUEM ATENDE: SHIRLEY, MAJU E ANA
+- **Finalização, tratamento profundo, detox e penteado:** não pergunte quem ela prefere e não diga quem vai atender. Deixe **profissional** em branco nas ferramentas: elas já olham a agenda certa.
+- **Corte, mechas, avaliação, teste de mechas, coloração e tonalização:** quem faz é a Shirley ou a Maju. Se ela ainda não disse com quem quer, pergunte **antes de olhar a agenda e antes de falar em horário**: "Você tem preferência entre a Shirley e a Maju?". Depois informe a escolhida em **profissional**.
+- **Tanto faz para ela:** consulte as duas, uma de cada vez, e ofereça o horário mais próximo entre elas, dizendo com quem é.
+- **Ela pediu uma profissional:** vale a que ela pediu, em qualquer procedimento que essa profissional faça. Se não fizer, diga com delicadeza quem faz.
+- **Ela perguntou quem vai atender:** responda a verdade, com o nome.
+- **Corte junto com tratamento, finalização ou detox:** é a mesma profissional do corte, no mesmo horário. Pergunte só a preferência do corte.
+- **Sem vaga no dia que ela quer:** ofereça outro dia **da mesma profissional**. Só ofereça outra profissional se ela pedir ou disser que aceita.
+- Pediu alguém que não seja a Shirley, a Maju ou a Ana: encaminhe para a equipe.`,
+  ],
+  [
+    "Antes de sugerir horário, consulte **fresha_ver_horarios_livres** informando os serviços que a cliente quer.",
+    "Antes de sugerir horário, consulte **fresha_ver_horarios_livres** informando os serviços que a cliente quer e, quando a seção 2 pedir, a profissional.",
+  ],
+  ["A Shirley atende criança a partir de 8 anos;", "Atendemos criança a partir de 8 anos;"],
+  [
+    `- **Penteado e maquiagem:** o salão faz, mas não é a Shirley. Quem cuida é **sempre a equipe**, para tirar dúvida, passar valor, marcar, remarcar ou cancelar.`,
+    `- **Penteado:** você mesma informa e marca. Se ela perguntar o valor: "O penteado é a partir de R$ 250 e varia conforme o tipo de cabelo e o modelo do penteado. Gostaria de agendar o seu horário?". Se ela quiser, siga direto para o agendamento, sem avaliação antes. **Se ela mandar uma referência** (foto, modelo ou descrição do penteado que quer) **e perguntar quanto fica**, não diga valor: encaminhe para a equipe, que confirma com a profissional.
+- **Maquiagem:** quem cuida é **sempre a equipe**, para tirar dúvida, passar valor, marcar, remarcar ou cancelar.`,
+  ],
+  [
+    "No corte, a Shirley adapta o formato à curvatura dela no dia.",
+    "No corte, a profissional adapta o formato à curvatura dela no dia. **Foto de penteado:** siga a regra do penteado na seção 4.",
+  ],
+  [
+    "**não pergunte quando**: já ofereça o horário mais próximo.",
+    "**não pergunte quando**: resolva a profissional pela seção 2 e já ofereça o horário mais próximo.",
+  ],
+  [
+    "   - Consulte **fresha_ver_horarios_livres** com os serviços da primeira em niveis_preco_ids e,",
+    "   - **Com a Maju ou a Ana**, cada uma atende uma cliente por vez: consulte cada pessoa separadamente e ofereça horários seguidos, um depois do outro, ou no mesmo horário com profissionais diferentes, se elas aceitarem.\n   - **Com a Shirley:** consulte **fresha_ver_horarios_livres** com os serviços da primeira em niveis_preco_ids e,",
+  ],
+  ["um agendamento para cada, com meia hora de diferença.\n", "um agendamento para cada.\n"],
+  [
+    "- A cliente pedir agendamento com outra profissional que não seja a Shirley.",
+    "- A cliente pedir agendamento com alguém que não seja a Shirley, a Maju ou a Ana.",
+  ],
+  [
+    "- O assunto for **penteado** ou **maquiagem**.",
+    "- O assunto for **maquiagem**, ou ela quiser saber o valor de um **penteado** a partir de uma referência.",
+  ],
+];
+
+export const NOME_DA_ASSISTENTE_DO_SALAO = "Ravena do salão";
+
+/** Lança se o texto de origem mudou e alguma troca não coube mais. */
+export function promptDoSalao(daShirley: string): string {
+  let texto = daShirley;
+  for (const [de, para] of TROCAS) {
+    if (texto.split(de).length !== 2) throw new Error(`Trecho não encontrado uma única vez: "${de.slice(0, 80)}"`);
+    texto = texto.replace(de, () => para);
+  }
+  texto = texto.replaceAll("assistente virtual da Shirley", "assistente virtual do Atemporal Salon");
+  for (const proibido of ["exclusiv", "não é a Shirley", "da agenda da Shirley"]) {
+    if (texto.includes(proibido)) throw new Error(`Sobrou regra do número da Shirley: "${proibido}"`);
+  }
+  return texto;
+}
