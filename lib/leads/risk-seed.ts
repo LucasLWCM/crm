@@ -6,7 +6,7 @@ import { lerPaginado } from "@/lib/supabase/pagina";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 
-import { classifyRisk, resolveStageWindow, type RiskBucket } from "@/lib/leads/risk-radar";
+import { classifyRisk, resolveStageWindow, temHorarioMarcado, type RiskBucket } from "@/lib/leads/risk-radar";
 import { sinceDoBucket } from "@/lib/leads/risk-since";
 
 /**
@@ -84,6 +84,7 @@ interface LeadRow {
   contact_id: string | null;
   last_activity_at: string | null;
   created_at: string | null;
+  source_metadata: unknown;
 }
 
 /**
@@ -124,7 +125,7 @@ async function coletaEClassifica(
       admin
         .from("crm_leads")
         .select(
-          "id, stage_id, contact_id, last_activity_at, created_at",
+          "id, stage_id, contact_id, last_activity_at, created_at, source_metadata",
           contar ? { count: "exact" } : undefined,
         )
         .eq("organization_id", organizationId)
@@ -198,6 +199,7 @@ async function coletaEClassifica(
       inFlight: l.contact_id ? followupPorContato.has(l.contact_id) : false,
       window,
       agenda: l.contact_id ? agenda.get(l.contact_id) : undefined,
+      horarioMarcado: temHorarioMarcado(l.source_metadata, now),
     });
     estados.push({
       leadId: l.id,

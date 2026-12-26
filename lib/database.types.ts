@@ -17335,6 +17335,16 @@ export type Database = {
       };
       fn_org_operante: { Args: { p_org: string }; Returns: boolean };
       fn_org_parada_descarta_fila: { Args: { p_org: string }; Returns: undefined };
+      fn_painel_do_salao_whatsapp: {
+        Args: {
+          p_ate: string;
+          p_de: string;
+          p_fuso: string;
+          p_ignorar?: string[];
+          p_org: string;
+        };
+        Returns: Json;
+      };
       fn_passagem_devolvida: {
         Args: { p_conversation_id: string; p_organization_id: string };
         Returns: number;

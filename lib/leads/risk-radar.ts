@@ -50,6 +50,8 @@ export interface RiskInput {
   /** há follow-up agendado no futuro (cron_jobs kind='at' enabled) para o contato. */
   inFlight: boolean;
   agenda?: ProtecaoAgenda;
+  /** Ver `temHorarioMarcado`. */
+  horarioMarcado?: boolean;
   /**
    * Janela do estágio — OBRIGATÓRIA. Era opcional durante a transição, e
    * opcional aqui significa "esquecer é silencioso": o chamador que não passa
@@ -60,6 +62,19 @@ export interface RiskInput {
   window: StageWindow;
 }
 
+/** Do começo do dia do horário até as 12h UTC do dia seguinte (8h da manhã no salão). */
+const HORARIO_PROTEGE_MS = 36 * 3_600_000;
+
+/**
+ * O horário vive na agenda da Fresha, que `ProtecaoAgenda` não enxerga: quem o conhece é a marca que
+ * `lib/fresha/funil-pela-agenda.ts` deixa no negócio. Passado o dia sem baixa, volta a valer a regra comum.
+ */
+export function temHorarioMarcado(sourceMetadata: unknown, now: Date): boolean {
+  const marca = (sourceMetadata as { fresha_funil?: { visita?: string; dia?: string } } | null)?.fresha_funil;
+  if (!marca?.visita?.startsWith("agendado:") || !marca.dia) return false;
+  return now.getTime() < Date.parse(`${marca.dia}T00:00:00Z`) + HORARIO_PROTEGE_MS;
+}
+
 export interface RiskResult {
   bucket: RiskBucket;
   hoursSinceActivity: number;
@@ -67,14 +82,16 @@ export interface RiskResult {
   onRadar: boolean;
 }
 
-export function classifyRisk({ lastActivityAt, now, inFlight, window, agenda }: RiskInput): RiskResult {
+export function classifyRisk({ lastActivityAt, now, inFlight, window, agenda, horarioMarcado }: RiskInput): RiskResult {
   const { coldHours, criticalHours } = window;
   const hoursSinceActivity = Math.max(
     0,
     (now.getTime() - lastActivityAt.getTime()) / 3_600_000,
   );
   let bucket: RiskBucket;
-  if (agenda?.adiar) {
+  if (horarioMarcado) {
+    bucket = "em_dia";
+  } else if (agenda?.adiar) {
     bucket = "em_voo";
   } else if (agenda?.motivo === "presenca_vencida") {
     bucket = "critico";

@@ -6,6 +6,7 @@ import {
   resolveStageWindow,
   RISK_COLD_HOURS,
   RISK_CRITICAL_HOURS,
+  temHorarioMarcado,
 } from "@/lib/leads/risk-radar";
 
 const now = new Date("2026-07-24T12:00:00Z");
@@ -42,6 +43,29 @@ describe("classifyRisk", () => {
     expect(classifyRisk({ lastActivityAt: hoursAgo(RISK_COLD_HOURS), now, inFlight: false, window: GLOBAL }).bucket).toBe("em_risco");
     expect(classifyRisk({ lastActivityAt: hoursAgo(RISK_COLD_HOURS - 0.1), now, inFlight: false, window: GLOBAL }).bucket).toBe("em_dia");
     expect(classifyRisk({ lastActivityAt: hoursAgo(RISK_CRITICAL_HOURS), now, inFlight: false, window: GLOBAL }).bucket).toBe("critico");
+  });
+});
+
+describe("quem tem horário na agenda da Fresha", () => {
+  const marca = (dia: string, visita = "agendado:10") => ({ fresha_funil: { visita, agendamentos: ["10"], dia } });
+
+  it("não está em risco, por mais fria que esteja a conversa", () => {
+    const horarioMarcado = temHorarioMarcado(marca("2026-08-20"), now);
+    expect(classifyRisk({ lastActivityAt: hoursAgo(200), now, inFlight: false, window: GLOBAL, horarioMarcado })).toMatchObject({
+      bucket: "em_dia",
+      onRadar: false,
+    });
+  });
+
+  it("vale até a manhã seguinte ao horário: depois, ninguém deu baixa e a equipe precisa olhar", () => {
+    expect(temHorarioMarcado(marca("2026-07-24"), now)).toBe(true);
+    expect(temHorarioMarcado(marca("2026-07-23"), now)).toBe(false);
+  });
+
+  it("falta, cancelamento e negócio sem agenda seguem a regra comum", () => {
+    expect(temHorarioMarcado(marca("2026-08-20", "follow_up:10"), now)).toBe(false);
+    expect(temHorarioMarcado({}, now)).toBe(false);
+    expect(temHorarioMarcado(null, now)).toBe(false);
   });
 });
 

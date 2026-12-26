@@ -2,7 +2,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { protecaoAgendaPg } from "@/lib/agenda/protecao-followup";
 import { eventoDeMudancaDeFaixa } from "@/lib/automation/gatilho-de-faixa";
 import { calculaScore, type SinaisDoLead } from "@/lib/leads/score-formula";
-import { classifyRisk, resolveStageWindow } from "@/lib/leads/risk-radar";
+import { classifyRisk, resolveStageWindow, temHorarioMarcado } from "@/lib/leads/risk-radar";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 
 /**
@@ -53,8 +53,9 @@ export async function recalculaScoreDoLead(
     commitments: string[] | null;
     objections: string[] | null;
     band_anterior: "frio" | "morno" | "quente" | null;
+    source_metadata: unknown;
   }>(
-    `select l.status, l.contact_id, l.last_activity_at::text, l.created_at::text,
+    `select l.status, l.contact_id, l.source_metadata, l.last_activity_at::text, l.created_at::text,
             s.expected_duration_hours,
             ls.qualification,
             ck.id as checkpoint_id, ck.commitments, ck.objections,
@@ -84,6 +85,7 @@ export async function recalculaScoreDoLead(
   if (agenda?.motivo === "leitura_indisponivel") return { leadId, gravou: false, motivo: "agenda_indisponivel" };
   const risco = classifyRisk({
     agenda,
+    horarioMarcado: temHorarioMarcado(lead.source_metadata, agora),
     lastActivityAt: new Date(referencia),
     now: agora,
     inFlight: false,

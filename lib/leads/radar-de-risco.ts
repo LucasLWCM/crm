@@ -27,6 +27,7 @@ import {
   compareRisk,
   resolveStageWindow,
   RISK_COLD_HOURS,
+  temHorarioMarcado,
   type RiskBucket,
 } from "@/lib/leads/risk-radar";
 
@@ -176,7 +177,7 @@ export async function carregaRadarDeRisco(
   let consultaDeLeads = admin
     .from("crm_leads")
     .select(
-      "id, title, contact_id, owner_user_id, owner_kind, owner_agent_id, stage_id, last_activity_at, created_at, pipeline_id",
+      "id, title, contact_id, owner_user_id, owner_kind, owner_agent_id, stage_id, last_activity_at, created_at, pipeline_id, source_metadata",
     )
     .eq("organization_id", organizationId)
     .eq("status", "open")
@@ -330,6 +331,7 @@ export async function carregaRadarDeRisco(
       now,
       inFlight: nextFollowupAt !== null,
       agenda: l.contact_id ? agenda.get(l.contact_id) : undefined,
+      horarioMarcado: temHorarioMarcado(l.source_metadata, now),
       window: stageWindow,
     });
     const protection = l.contact_id ? agenda.get(l.contact_id) : undefined;

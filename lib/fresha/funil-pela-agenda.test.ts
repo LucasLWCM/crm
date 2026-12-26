@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chaveDoContato, situacaoPelaAgenda, type Visita } from "./funil-pela-agenda";
+import { chaveDoContato, situacaoPelaAgenda, visitasDoNegocio, type Visita } from "./funil-pela-agenda";
 
 const DESDE = "2026-12-20T08:00";
 const HOJE = "2026-12-22";
@@ -57,6 +57,38 @@ describe("etapa do funil pela agenda da Fresha", () => {
   it("não usa visita de antes desta conversa, nem horário passado que ninguém fechou", () => {
     expect(situacao(v("2026-12-19T09:00", "COMPLETED"))).toBeNull();
     expect(situacao(v("2026-12-21T09:00", "UNCONFIRMED"))).toBeNull();
+  });
+});
+
+describe("quem escreveu no dia do atendimento", () => {
+  it("conta a visita que já tinha começado quando a conversa abriu", () => {
+    expect(situacaoPelaAgenda([v("2026-12-20T07:57", "COMPLETED")], DESDE, HOJE)?.etapa).toBe("compareceu");
+  });
+
+  it("não conta de novo a visita que já fechou outro negócio dela", () => {
+    const visita = v("2026-12-20T07:57", "COMPLETED", "Corte de cabelo", 22000, "77");
+    expect(situacaoPelaAgenda([visita], DESDE, HOJE, new Set(["77"]))).toBeNull();
+  });
+
+  it("guarda o dia do último horário marcado", () => {
+    expect(situacao(v("2026-12-29T09:00", "CONFIRMED"), v("2027-01-20T09:00", "CONFIRMED"))?.dia).toBe("2027-01-20");
+  });
+});
+
+describe("visitas do negócio", () => {
+  const dela = v("2026-12-21T09:00", "COMPLETED", "Corte de cabelo", 22000, "77");
+
+  it("acha pelo telefone", () => {
+    expect(visitasDoNegocio([dela], "556788887777", [])).toEqual([dela]);
+  });
+
+  it("acha pelo agendamento já conhecido quando a equipe trocou o telefone na Fresha", () => {
+    expect(visitasDoNegocio([dela], "556799990000", ["77"])).toEqual([dela]);
+    expect(visitasDoNegocio([dela], "556799990000", ["78"])).toEqual([]);
+  });
+
+  it("agendamento de cadastro sem telefone não cai em qualquer cliente", () => {
+    expect(visitasDoNegocio([{ ...dela, cliente: null }], "556799990000", [])).toEqual([]);
   });
 });
 

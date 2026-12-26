@@ -28,6 +28,8 @@ export interface Situacao {
   /** Identifica o acontecimento: o mesmo não move o cartão duas vezes. */
   visita: string;
   agendamentos: string[];
+  /** Dia do último horário (AAAA-MM-DD). */
+  dia: string;
   valorCentavos: number;
 }
 
@@ -42,12 +44,21 @@ const ultimoDia = (visitas: Visita[]) => visitas.map(dia).sort().at(-1) ?? "";
 
 function situacao(etapa: EtapaDaAgenda, visitas: Visita[], valorCentavos = 0): Situacao {
   const agendamentos = [...new Set(visitas.map((v) => v.agendamento_id))].sort();
-  return { etapa, visita: `${etapa}:${agendamentos.join(",")}`, agendamentos, valorCentavos };
+  return { etapa, visita: `${etapa}:${agendamentos.join(",")}`, agendamentos, dia: ultimoDia(visitas), valorCentavos };
 }
 
-/** `desde`: abertura do negócio, na hora do salão. Visita anterior a ele é de outro atendimento. */
-export function situacaoPelaAgenda(visitas: Visita[], desde: string, hoje: string): Situacao | null {
-  const minhas = visitas.filter((v) => v.inicio >= desde);
+/**
+ * `desde`: abertura do negócio, na hora do salão. Visita de dia anterior é de outro atendimento; a do mesmo
+ * dia conta, porque muita cliente escreve quando já está no salão. `jaContadas`: agendamentos que já
+ * fecharam outro negócio dela, para a mesma visita não virar duas vendas.
+ */
+export function situacaoPelaAgenda(
+  visitas: Visita[],
+  desde: string,
+  hoje: string,
+  jaContadas: ReadonlySet<string> = new Set(),
+): Situacao | null {
+  const minhas = visitas.filter((v) => dia(v) >= desde.slice(0, 10) && !jaContadas.has(v.agendamento_id));
   const feitas = minhas.filter((v) => v.status === "COMPLETED");
   const faltas = minhas.filter((v) => v.status === "NO_SHOW");
   const marcadas = minhas.filter((v) => !feitas.includes(v) && !faltas.includes(v) && dia(v) >= hoje);
@@ -74,7 +85,12 @@ export function chaveDoContato(telefone: string | null, contatoId: string): stri
   return /^55\d{10,11}$/.test(d) ? `55${d.slice(2, 4)}${d.slice(-8)}` : d;
 }
 
-function horaDoSalao(instante: Date, fuso: string): string {
+/** Pelo telefone ou pelo agendamento já conhecido: a equipe troca telefone de cadastro, e o agendamento fica. */
+export function visitasDoNegocio(visitas: Visita[], chave: string, conhecidos: string[]): Visita[] {
+  return visitas.filter((v) => v.cliente === chave || conhecidos.includes(v.agendamento_id));
+}
+
+export function horaDoSalao(instante: Date, fuso: string): string {
   return instante.toLocaleString("sv-SE", { timeZone: fuso }).slice(0, 16).replace(" ", "T");
 }
 
@@ -89,7 +105,7 @@ export interface ResultadoDoFunil {
 }
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Marca = { visita: string; agendamentos: string[] };
+type Marca = { visita: string; agendamentos: string[]; dia?: string };
 interface Negocio {
   id: string;
   stage_id: string;
@@ -109,11 +125,20 @@ const consultaFresha = <T>(caminho: string) =>
 
 async function lerVisitas(agora: Date, fuso: string): Promise<{ visitas: Visita[] } | { erro: string }> {
   const data = (dias: number) => horaDoSalao(new Date(agora.getTime() + dias * DIA_MS), fuso).slice(0, 10);
-  const janelas: string[] = [];
+  const janelas: Array<{ de: string; ate: string }> = [];
   for (let d = -DIAS_ATRAS; d <= DIAS_A_FRENTE; d += DIAS_POR_CONSULTA) {
-    janelas.push(`/visitas?inicio=${data(d)}&fim=${data(Math.min(d + DIAS_POR_CONSULTA - 1, DIAS_A_FRENTE))}`);
+    janelas.push({ de: data(d), ate: data(Math.min(d + DIAS_POR_CONSULTA - 1, DIAS_A_FRENTE)) });
   }
-  const respostas = await Promise.all(janelas.map((j) => consultaFresha<Visita[]>(j)));
+  return lerVisitasDasJanelas(janelas);
+}
+
+/** Cada janela tem no máximo 31 dias, com as duas pontas dentro. */
+export async function lerVisitasDasJanelas(
+  janelas: Array<{ de: string; ate: string }>,
+): Promise<{ visitas: Visita[] } | { erro: string }> {
+  const respostas = await Promise.all(
+    janelas.map((j) => consultaFresha<Visita[]>(`/visitas?inicio=${j.de}&fim=${j.ate}`)),
+  );
   const visitas: Visita[] = [];
   for (const r of respostas) {
     // Agenda pela metade pareceria cancelamento: ou vem tudo, ou nada se move.
@@ -166,11 +191,11 @@ async function moverNegocio(
     versao = movido.updated_at as string;
   }
   // A marca vem depois de mover: se o movimento falhar, a próxima rodada tenta de novo.
-  if (marca?.visita !== s.visita) {
+  if (marca?.visita !== s.visita || marca.dia !== s.dia) {
     await gravar({
       source_metadata: {
         ...lead.source_metadata,
-        fresha_funil: { visita: s.visita, agendamentos: s.agendamentos } satisfies Marca,
+        fresha_funil: { visita: s.visita, agendamentos: s.agendamentos, dia: s.dia } satisfies Marca,
       },
     });
   }
@@ -189,6 +214,7 @@ async function cancelamento(lead: Negocio): Promise<Situacao | null> {
     etapa: "follow_up",
     visita: `cancelou:${marca.agendamentos.join(",")}`,
     agendamentos: marca.agendamentos,
+    dia: marca.dia ?? "",
     valorCentavos: 0,
   };
 }
@@ -230,6 +256,19 @@ export async function sincronizarFunilPelaAgenda(
   for (const l of abertos as unknown as Negocio[]) if (!porContato.has(l.contact_id)) porContato.set(l.contact_id, l);
   resultado.negocios = porContato.size;
 
+  const { data: fechados, error: erroFechados } = await admin
+    .from("crm_leads")
+    .select("source_metadata")
+    .eq("organization_id", organizationId)
+    .eq("pipeline_id", funil)
+    .neq("status", "open")
+    .gte("closed_at", new Date(agora.getTime() - (DIAS_ATRAS + 1) * DIA_MS).toISOString())
+    .limit(1000);
+  if (erroFechados) return falhou(erroFechados.message);
+  const jaContadas = new Set(
+    fechados.flatMap((l) => (l.source_metadata as { fresha_funil?: Marca } | null)?.fresha_funil?.agendamentos ?? []),
+  );
+
   const { data: org } = await admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle();
   const fuso = org?.timezone || "America/Campo_Grande";
   const lidas = await lerVisitas(agora, fuso);
@@ -239,17 +278,16 @@ export async function sincronizarFunilPelaAgenda(
     resultado.leads = leads.marcadas;
     resultado.falhas += leads.falhas;
   }
-  const porCliente = new Map<string, Visita[]>();
-  for (const v of lidas.visitas) {
-    if (v.cliente) porCliente.set(v.cliente, [...(porCliente.get(v.cliente) ?? []), v]);
-  }
-
   const hoje = horaDoSalao(agora, fuso).slice(0, 10);
   for (const lead of porContato.values()) {
     try {
-      const minhas = porCliente.get(chaveDoContato(lead.contacts?.phone_number ?? null, lead.contact_id)) ?? [];
+      const minhas = visitasDoNegocio(
+        lidas.visitas,
+        chaveDoContato(lead.contacts?.phone_number ?? null, lead.contact_id),
+        (lead.source_metadata?.fresha_funil as Marca | undefined)?.agendamentos ?? [],
+      );
       const s =
-        situacaoPelaAgenda(minhas, horaDoSalao(new Date(lead.created_at), fuso), hoje) ??
+        situacaoPelaAgenda(minhas, horaDoSalao(new Date(lead.created_at), fuso), hoje, jaContadas) ??
         (lead.stage_id === etapas.get(ETAPAS_DA_AGENDA.agendado) ? await cancelamento(lead) : null);
       if (s && (await moverNegocio(admin, organizationId, lead, s, etapas, requestId))) {
         resultado.movidos.push({ lead_id: lead.id, etapa: s.etapa });
