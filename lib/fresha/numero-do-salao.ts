@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { iaDesligada } from "@/lib/channels/ia-desligada";
+
 /**
  * Dois WhatsApps, uma agenda: o da Shirley só mexe na agenda dela, e o do salão atende Shirley, Maju e
  * Ana. Quem diz qual é qual é a marca `agenda: "salao"` no canal, posta por
@@ -42,6 +44,8 @@ export interface CanalDeAtendimento {
   status: string;
   last_status_change_at: string | null;
   numero: NumeroDeAtendimento;
+  /** A equipe desligou a assistente neste número: ninguém marca pela conversa. */
+  iaDesligada: boolean;
 }
 
 /** O WhatsApp do salão (pela marca) e os canais em que uma assistente publicada atende. */
@@ -65,5 +69,6 @@ export async function canaisDeAtendimento(admin: SupabaseClient, organizationId:
     status: c.status as string,
     last_status_change_at: c.last_status_change_at as string | null,
     numero: numeroDoCanal(c.metadata),
+    iaDesligada: iaDesligada(c.metadata),
   }));
 }

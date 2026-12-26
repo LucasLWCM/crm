@@ -46,6 +46,7 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ signOut: vi.fn() }),
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+vi.mock("./BotaoDaAssistente", () => ({ BotaoDaAssistente: () => null }));
 vi.mock("./OrganizationTransitionProvider", () => ({
   useOrganizationTransition: () => ({ begin: vi.fn(), cancel: vi.fn() }),
 }));
@@ -121,12 +122,12 @@ describe("o topo do celular em 320px", () => {
     expect(c).toContain("md:max-w-md");
   });
 
-  it("o tema sai do topo só abaixo de 360px, e é o que abre espaço para a busca", () => {
+  it("o tema sai do topo no celular, dando a vaga ao botão da Ravena, e é o que abre espaço para a busca", () => {
     render(<TopBar />);
     const tema = screen.getByRole("button", { name: /^Tema:/ });
     const c = classes(tema);
 
-    expect(c).toContain("max-[359px]:hidden");
+    expect(c).toContain("max-sm:hidden");
     // `hidden` sem escopo, ou `sm:hidden`, apagaria o tema em 360px — onde ele
     // cabe e a issue manda preservar.
     expect(c).not.toContain("hidden");

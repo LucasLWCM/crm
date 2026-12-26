@@ -16768,6 +16768,10 @@ export type Database = {
         Args: { p_canal: string; p_desativado: boolean; p_org: string };
         Returns: number;
       };
+      fn_definir_ia_do_canal: {
+        Args: { p_canal: string; p_ligada: boolean; p_org: string };
+        Returns: Json;
+      };
       fn_definir_carteira_do_cliente: {
         Args: {
           // Nulo = o SISTEMA (#3514): só com `p_origem: "automacao"`, que a

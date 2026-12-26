@@ -651,6 +651,9 @@ export const AUDIT_ACTIONS = [
   "agenda.vaga_da_espera_run",
   "agenda.orcamento_de_mechas_run",
   "agenda.ordens_do_gerente_run",
+  // O botão que liga e desliga a assistente num número, com o WhatsApp no ar.
+  "channel.ai_turned_off",
+  "channel.ai_turned_on",
   "agenda.pesquisa_de_satisfacao_run",
   "conversation.note_added",
   "conversation.note_deleted",

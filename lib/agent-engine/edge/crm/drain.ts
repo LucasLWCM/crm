@@ -53,6 +53,7 @@ const MOTIVOS_DA_PAUSA: ReadonlySet<MotivoDeElegibilidade> = new Set([
   'force_human',
   'conversa_silenciada',
   'conversa_de_humano',
+  'ia_desligada',
 ]);
 import { deveCederTurnoAoRetorno } from '@/lib/followup/ceder-turno-ao-retorno';
 import { grupoLiberaIa } from '@/lib/grupos/ia-no-grupo';

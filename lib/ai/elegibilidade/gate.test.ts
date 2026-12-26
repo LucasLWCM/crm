@@ -15,6 +15,7 @@ const DIA = 24 * 60 * 60 * 1000;
 const base: EstadoDeElegibilidade = {
   orgStatus: "active",
   canalDesativado: false,
+  iaDesligada: false,
   modo: "open",
   forceHuman: false,
   contatoInterno: false,
@@ -51,6 +52,18 @@ describe("decidirElegibilidade — gate 'open' (comportamento de hoje)", () => {
     const d = decidirElegibilidade({ ...base, modo: "open" });
     expect(d.permite).toBe(true);
     expect(d.motivo).toBe("gate_aberto");
+  });
+
+  it("assistente desligada no número: ninguém é atendido, nem quem está na lista de teste", () => {
+    for (const modo of ["open", "allowlist"] as const) {
+      const d = decidirElegibilidade({ ...base, modo, preGoLiveAtivo: modo === "allowlist", numeroDeTesteAutorizado: true, iaDesligada: true });
+      expect(d).toEqual({ permite: false, motivo: "ia_desligada", bloqueioPorAllowlist: false });
+    }
+  });
+
+  it("assistente desligada: contato interno e bloqueio permanente seguem com o motivo próprio, que não deixa pendência", () => {
+    expect(decidirElegibilidade({ ...base, iaDesligada: true, contatoInterno: true }).motivo).toBe("contato_interno");
+    expect(decidirElegibilidade({ ...base, iaDesligada: true, aiOptOut: true }).motivo).toBe("ai_opt_out");
   });
 
   it("force_human bloqueia mesmo com gate aberto", () => {

@@ -9026,6 +9026,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
     // (frase e passagem) mora dentro de `runAgentTurn`. No assistido ele para
     // mais abaixo, sem rascunho.
     let tetoDoAnonimo = false;
+    let assistenteDesligada = false;
     try {
       const elegib = await decidirElegibilidadeDaConversa(pool, {
         organizationId: job.organization_id,
@@ -9040,7 +9041,8 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
           conversation_id: payload.conversation_id,
           motivo: elegib.motivo,
         });
-        return;
+        assistenteDesligada = elegib.motivo === 'ia_desligada';
+        if (!assistenteDesligada) return;
       }
     } catch (err) {
       // Degrada ABERTO, igual ao gêmeo de `runAgentTurn`: falha da consulta
@@ -9050,6 +9052,11 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         job_id: job.id,
         error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
       });
+    }
+    // Desligaram com a mensagem já na fila: ela espera religarem. Fora do `try`: gravação que falha re-tenta.
+    if (assistenteDesligada) {
+      await marcarPendenciaNaPausa(pool, job);
+      return;
     }
     // No teto, quem passa a conversa é a escolta, que espera a janela de envio.
     if (!tetoDoAnonimo && await escalarComercialAntesDoModelo(pool, deps, job, {

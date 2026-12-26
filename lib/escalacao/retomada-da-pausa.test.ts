@@ -52,6 +52,30 @@ describe("retomada quando a pausa de 1 hora vence", () => {
     expect(decidir([cliente("2026-12-25T16:35:00Z", "oi")])).toBe("nada");
   });
 
+  describe("a assistente foi religada no botão", () => {
+    const LIGOU = new Date("2026-12-25T17:35:00Z");
+    const religar = (falas: FalaDaConversa[], silenciadaAte = LIGOU) =>
+      decidirRetomadaDaPausa({ falas, agora: DEPOIS, silenciadaAte, fuso: FUSO, religadaEm: LIGOU });
+
+    it("a cliente escreveu e ninguém respondeu: retoma", () => {
+      expect(religar([cliente("2026-12-25T17:20:00Z", "Tem horário amanhã?")])).toBe("retomar");
+    });
+
+    it("a recepcionista falou há poucos minutos: retoma já, sem esperar a 1 hora", () => {
+      expect(religar([cliente("2026-12-25T17:33:00Z", "pode ser"), equipe("2026-12-25T17:30:00Z", "Quinta às 14h?")])).toBe("retomar");
+      expect(religar([equipe("2026-12-25T17:30:00Z", "Vou agendar"), cliente("2026-12-25T17:29:00Z", "quinta 14h")])).toBe("retomar");
+    });
+
+    it("a recepcionista perguntou e a cliente não respondeu: a vez é dela", () => {
+      expect(religar([equipe("2026-12-25T17:30:00Z", "Qual dia?"), cliente("2026-12-25T17:29:00Z", "quero cortar")])).toBe("nada");
+    });
+
+    it("a recepcionista respondeu depois de religar: vale a pausa de 1 hora", () => {
+      expect(religar([equipe("2026-12-25T17:35:30Z", "Vou ver")], new Date("2026-12-25T18:35:30Z"))).toBe("esperar");
+      expect(religar([equipe("2026-12-25T17:35:30Z", "Vou ver")])).toBe("esperar");
+    });
+  });
+
   it("à noite não puxa conversa; responde quem está esperando", () => {
     const noite = new Date("2026-12-26T01:40:00Z"); // 21h40
     const ate = new Date("2026-12-26T01:34:00Z");

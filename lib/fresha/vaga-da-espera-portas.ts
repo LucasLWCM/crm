@@ -20,8 +20,9 @@ function lido<T>(r: { data: T; error: { message: string } | null }): T {
 
 export function portasDaVaga(admin: SupabaseClient, organizationId: string): PortasDaVaga {
   const tabela = () => admin.from("vagas_da_espera");
+  // Quem aceita a vaga é atendida pela Ravena: com ela desligada, a oferta ficaria sem resposta.
   const canal = async (numero: NumeroDeAtendimento) =>
-    (await canaisDeAtendimento(admin, organizationId)).find((c) => c.numero === numero && c.status === "WORKING");
+    (await canaisDeAtendimento(admin, organizationId)).find((c) => c.numero === numero && c.status === "WORKING" && !c.iaDesligada);
 
   return {
     agora: () => new Date(),

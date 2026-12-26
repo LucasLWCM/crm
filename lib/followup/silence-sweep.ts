@@ -795,6 +795,7 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
             montarEstadoDeElegibilidade({
               orgStatus: organizacao?.status ?? null,
               canalDesativado: metadata.disabled,
+              metadataDoCanal: metadata,
               aiGate: metadata.ai_gate,
               aiGateMode: metadata.ai_gate_mode,
               aiTestPhoneNumbers: metadata.ai_test_phone_numbers,

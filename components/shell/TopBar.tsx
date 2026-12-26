@@ -1,5 +1,6 @@
 "use client";
 import { AlertsBell } from "./AlertsBell";
+import { BotaoDaAssistente } from "./BotaoDaAssistente";
 import { AvisoDePropostaEmDestaque } from "./AvisoDePropostaEmDestaque";
 import { MobileSidebar } from "./MobileSidebar";
 import { TenantSwitcher } from "./TenantSwitcher";
@@ -33,6 +34,7 @@ export function TopBar() {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <BotaoDoPainelDoModulo />
+          <BotaoDaAssistente />
           <AlertsBell />
           <AvisoDePropostaEmDestaque />
           <UserMenu />

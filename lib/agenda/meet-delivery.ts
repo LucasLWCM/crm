@@ -56,6 +56,8 @@ function requirePolicy(raw: unknown): { humanCommand: boolean; contactId: string
     // organização operante (join organizations status='active'): quando a
     // política chega aqui, a org ESTAVA operante na mesma leitura.
     orgStatus: STATUS_OPERANTE,
+    // `fn_meet_delivery_current` não devolve o desligamento da assistente: o link de uma reunião já marcada sai.
+    metadataDoCanal: null,
     aiGate: p.ai_gate, forceHuman: p.force_human,
     // Pré-go-live (#4701): só a lista de teste do canal recebe o link, como nos outros caminhos da IA.
     aiGateMode: p.ai_gate_mode, aiTestPhoneNumbers: p.ai_test_phone_numbers, contactPhoneNumber: p.contact_phone_number,

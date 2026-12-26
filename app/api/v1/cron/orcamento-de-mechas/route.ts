@@ -40,7 +40,7 @@ async function handle(req: NextRequest): Promise<Response> {
   if (!organizationId || (await idsDeOrgsParadas(admin)).includes(organizationId)) return ok(NADA, { requestId });
 
   try {
-    const ordens = await rodarOrdens(portasDasOrdens(admin as never, organizationId, telefone));
+    const ordens = await rodarOrdens(portasDasOrdens(admin as never, organizationId, telefone, requestId));
     if (ordens.ordens + ordens.clientes + ordens.falhas > 0) {
       await audit({
         action: "agenda.ordens_do_gerente_run",

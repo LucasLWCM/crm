@@ -74,6 +74,24 @@ describe("inbound_turn pulado pela pausa grava a pendência na conversa", () => 
     expect(gravacoes[0]![0]).toMatch(/'at', now\(\)/);
   });
 
+  it("a equipe desligou a assistente no número com a mensagem já na fila: não responde, e a mensagem fica pendente", async () => {
+    const pool = {
+      query: vi.fn(async (sql: string, _params?: unknown[]) => {
+        if (/as handoff/.test(sql)) return { rows: [{ handoff: false }], rowCount: 1 };
+        if (/as channel_metadata/.test(sql)) {
+          return { rows: [{ org_status: "active", channel_metadata: { ia_desligada_em: "2026-12-26T12:00:00Z" } }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      }),
+    };
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+
+    await createInboundTurnHandler({ log, knobs: {} } as unknown as InboundTurnDeps)(job("inbound_turn"), pool as never, { workerId: "w" });
+
+    expect(log.info).toHaveBeenCalledWith("turno pulado — conversa não elegível para IA", expect.objectContaining({ motivo: "ia_desligada" }));
+    expect(gravacoesDoMarcador(pool.query)).toHaveLength(1);
+  });
+
   it("controle: só o inbound_turn deixa pendência (follow-up pulado não é mensagem do cliente)", async () => {
     const pool = poolEmHandoff();
     expect(await marcarPendenciaNaPausa(pool as never, job("followup_turn"))).toBe(false);

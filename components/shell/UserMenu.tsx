@@ -53,8 +53,11 @@ export function UserMenu() {
         único corte que deixa 360/375 pixel a pixel como estão. O tema continua
         em `prefers-color-scheme` e a preferência salva vale; em 360px ou mais
         o botão segue na tela.
+
+        No Atemporal o corte sobe para `sm`: o botão da Ravena ocupa no celular a
+        vaga do tema (os mesmos 44px + 8px), e a conta da busca não muda.
       */}
-      <ThemeToggle className="max-[359px]:hidden" />
+      <ThemeToggle className="max-sm:hidden" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>

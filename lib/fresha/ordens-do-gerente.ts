@@ -1,5 +1,7 @@
 import { FUSO_DO_SALAO } from "./confirmacao-de-horario";
+import type { CanalDeAtendimento, NumeroDeAtendimento } from "./numero-do-salao";
 import { interpretar, type MensagemDaEquipe } from "./orcamento-de-mechas";
+import { lerOrdemDaRavena, type OrdemDaRavena } from "./ordem-da-ravena";
 
 /**
  * ORDENS DO GERENTE — a régua, sem banco, sem rede e sem IA.
@@ -9,6 +11,9 @@ import { interpretar, type MensagemDaEquipe } from "./orcamento-de-mechas";
  *
  * A IA só traduz a frase em campos. Quem acha as clientes é a agenda, e a prévia mostra exatamente quem será
  * tocada e com que texto: nada chega a uma cliente nem muda na Fresha sem o "sim" sobre a última prévia.
+ *
+ * Também liga e desliga a Ravena (`ordem-da-ravena.ts`), na hora e sem prévia. Desligada, ela para com as
+ * clientes; estas ordens não passam pelo atendimento e continuam valendo.
  */
 const MINUTO = 60_000;
 const ESPERA_DA_TRANSCRICAO_MS = 10 * MINUTO;
@@ -22,6 +27,8 @@ const ENTRE_ENVIOS_MS = 8_000;
 const ESPERA_A_RAVENA_MS = 15 * MINUTO;
 const ESPERA_A_CLIENTE_MS = 60 * MINUTO;
 const DIAS_DA_LISTA = 7;
+/** Ligar ou desligar vale para agora: pedido que chegou atrasado pode desfazer o que já mudaram no CRM. */
+const VALIDADE_DE_LIGAR_MS = 30 * MINUTO;
 /** Mensagem mais velha que isso não é mais lida como ordem. */
 export const JANELA_DAS_ORDENS_MS = 24 * 60 * MINUTO;
 
@@ -103,6 +110,9 @@ export interface PortasDasOrdens {
   /** O mesmo número também responde os orçamentos de mechas. */
   orcamentos(): Promise<{ perguntas: string[]; aberto: boolean; aConfirmar: boolean }>;
   ler(texto: string, anterior: Pedido | null): Promise<Pedido | null>;
+  /** Os números em que a Ravena atende, e se está ligada em cada um. */
+  ravena(): Promise<Pick<CanalDeAtendimento, "numero" | "iaDesligada">[]>;
+  mudarRavena(ligar: boolean, numero: NumeroDeAtendimento | null): Promise<{ mudou: boolean; conversas: number }>;
   /** Só a agenda da Shirley. */
   agenda(de: string, ate: string): Promise<EventoDaAgenda[]>;
   /** Por que essa cliente não cabe nesse dia e hora. `null` = cabe. */
@@ -221,9 +231,20 @@ export const textoDeAdiantar = (v: Pick<Visita, "nome" | "dia" | "hora">, dia: s
     `Você conseguiria vir ${quandoParaCliente(dia, hora, hoje)}? Se puder, me responde aqui que eu já mudo. Se não der, fica tudo como está 🌷`,
   ].join("\n\n");
 
+const WHATSAPP: Record<NumeroDeAtendimento, string> = { shirley: "WhatsApp da Shirley", salao: "WhatsApp do salão" };
+
+function estadoDaRavena(canais: Pick<CanalDeAtendimento, "numero" | "iaDesligada">[]): string {
+  const onde = (desligada: boolean) => canais.filter((c) => c.iaDesligada === desligada).map((c) => `*${WHATSAPP[c.numero]}*`).join(" e no ");
+  const [ligada, desligada] = [onde(false), onde(true)];
+  return [ligada && `Estou atendendo as clientes no ${ligada}.`, desligada && `Estou desligada no ${desligada}: lá só a equipe responde.`].filter(Boolean).join("\n");
+}
+
+const COMO_LIGAR = "Para me desligar, mande _desliga a Ravena_. Para eu voltar, _liga a Ravena_. Se for em um número só, diga _da Shirley_ ou _do salão_.";
+const RESPOSTA_COM_A_EQUIPE = "Estou desligada no WhatsApp da Shirley: quem vai responder a cliente e marcar na Fresha é a equipe.";
+
 const NAO_ENTENDI = [
   "Não entendi o que é para fazer, então não fiz nada. Posso:",
-  "• mostrar a agenda: _quais são os agendamentos de hoje?_\n• desmarcar: _desmarque as clientes de hoje à tarde porque a Shirley ficou doente_\n• adiantar: _pergunte se a Maria das 16h pode vir às 14h_\n• reabrir: _reabra a agenda de hoje_",
+  "• mostrar a agenda: _quais são os agendamentos de hoje?_\n• desmarcar: _desmarque as clientes de hoje à tarde porque a Shirley ficou doente_\n• adiantar: _pergunte se a Maria das 16h pode vir às 14h_\n• reabrir: _reabra a agenda de hoje_\n• ligar ou desligar o atendimento: _desliga a Ravena_",
 ].join("\n\n");
 const FIM_DA_PREVIA = "Posso mandar? Responda *sim*, ou me diga o que mudar.";
 
@@ -295,6 +316,7 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
         status: "incompleta",
       };
     }
+    const semRavena = (await p.ravena()).some((c) => c.numero === "shirley" && c.iaDesligada) && RESPOSTA_COM_A_EQUIPE;
     const umaSo = x.tipo === "adiantar" || x.cliente !== null || x.hora_da_cliente !== null;
     if (umaSo && alcancaveis.length > 1) {
       return { texto: `Achei mais de uma em *${qual}*:\n\n${alcancaveis.map(linha).join("\n")}\n\nQual delas? Me diga o horário e o nome.`, status: "incompleta" };
@@ -308,7 +330,7 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
         `${para}T${x.nova_hora}` === `${v.dia}T${v.hora}` ? "Ela já está nesse horário." : await p.encaixe(v.ids[0]!, para, x.nova_hora);
       if (recusa) return { texto: `Não dá para passar *${v.nome}* para ${dataPorExtenso(para, hoje())}, às ${h(x.nova_hora)}. ${recusa}\n\nQual outro horário?`, status: "incompleta" };
       return {
-        texto: [`Vou perguntar para *${v.nome}*, que está ${qual}, às ${h(v.hora)}:`, citar(textoDeAdiantar(v, para, x.nova_hora, x.explicacao, hoje())), "O horário dela só muda se ela aceitar.", FIM_DA_PREVIA].join("\n\n"),
+        texto: [`Vou perguntar para *${v.nome}*, que está ${qual}, às ${h(v.hora)}:`, citar(textoDeAdiantar(v, para, x.nova_hora, x.explicacao, hoje())), "O horário dela só muda se ela aceitar.", semRavena, FIM_DA_PREVIA].filter(Boolean).join("\n\n"),
         status: "a_confirmar",
         alvos: [{ cliente_id: v.cliente_id, ids: v.ids, hora: v.hora, resultado: null }],
         para_dia: para,
@@ -332,6 +354,7 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
         citar(textoDeDesmarcar(alcancaveis[0]!, x.explicacao, hoje())),
         !x.explicacao && "Vai sem motivo. Se quiser contar o porquê, me diga.",
         !umaSo && "Também paro de oferecer esse período para outras clientes.",
+        semRavena,
         FIM_DA_PREVIA,
       ].filter(Boolean).join("\n\n"),
       status: "a_confirmar",
@@ -361,6 +384,20 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
     await dizer(id, antes + texto);
   };
 
+  const ligarOuDesligar = async (msg: MensagemDaEquipe, o: OrdemDaRavena | "duvida"): Promise<string> => {
+    if (o === "duvida") return [estadoDaRavena(await p.ravena()), COMO_LIGAR].join("\n\n");
+    if (p.agora().getTime() - Date.parse(msg.em) > VALIDADE_DE_LIGAR_MS) {
+      return ["Esse pedido demorou para chegar até mim, então não mudei nada.", estadoDaRavena(await p.ravena()), COMO_LIGAR].join("\n\n");
+    }
+    const { mudou, conversas } = await p.mudarRavena(o.ligar, o.numero);
+    return [
+      mudou ? (o.ligar ? "Pronto, voltei! 🤎" : "Pronto, parei de atender 🤎") : "Já estava assim 🤎",
+      estadoDaRavena(await p.ravena()),
+      conversas > 0 && `Vou conferir ${conversas === 1 ? "a conversa" : `as ${conversas} conversas`} desse período e retomar o que ficou pendente.`,
+      !o.ligar && "Com você eu continuo por aqui: pode me pedir a agenda e o resto normalmente. Quando quiser que eu volte, mande _liga a Ravena_.",
+    ].filter(Boolean).join("\n\n");
+  };
+
   const tratar = async (msg: MensagemDaEquipe) => {
     const texto = (msg.texto ?? "").trim();
     const responder = async (t: string) => {
@@ -370,6 +407,20 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
 
     const orcamento = await p.orcamentos();
     if (msg.citada && orcamento.perguntas.includes(msg.citada)) return ignorar();
+    const daRavena = lerOrdemDaRavena(texto);
+    if (daRavena) {
+      // Registra antes de agir: repetida, a ordem desfaria o que mudaram no CRM nesse meio-tempo.
+      if (!(await p.registrar(msg, "resposta", "feita", null))) return;
+      let resposta: string;
+      try {
+        resposta = await ligarOuDesligar(msg, daRavena);
+        feito.ordens++;
+      } catch {
+        feito.falhas++;
+        resposta = "Não consegui confirmar se mudou. Confira o botão da Ravena no topo do CRM, por gentileza.";
+      }
+      return dizer(p.idPara(msg.id, "ordem"), resposta);
+    }
     const aberta = abertas.find((o) => o.status === "incompleta" || o.status === "a_confirmar");
     const emCima = Boolean(aberta && msg.citada && aberta.previas.includes(msg.citada));
     const ordem = pareceOrdem(texto);

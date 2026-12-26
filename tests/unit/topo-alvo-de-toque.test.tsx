@@ -67,6 +67,7 @@ vi.mock("@/components/shell/SeletorDeIdioma", () => ({
     </button>
   ),
 }));
+vi.mock("@/components/shell/BotaoDaAssistente", () => ({ BotaoDaAssistente: () => null }));
 vi.mock("@/components/shell/AlertsBell", () => ({
   AlertsBell: () => (
     <a

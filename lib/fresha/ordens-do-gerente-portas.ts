@@ -1,10 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { idDaOcorrencia } from "@/lib/agendamento-mensagem/envio";
+import { mudarIa } from "@/lib/channels/mudar-ia";
 import { logger } from "@/lib/logger";
 
 import { FUSO_DO_SALAO } from "./confirmacao-de-horario";
 import { lerOrdem } from "./leitura-da-ordem";
+import { canaisDeAtendimento } from "./numero-do-salao";
 import { JANELA_DAS_ORDENS_MS, type EventoDaAgenda, type Ordem, type PortasDasOrdens } from "./ordens-do-gerente";
 import { lido, whatsappDaGerencia } from "./whatsapp-da-gerencia";
 
@@ -26,7 +28,7 @@ async function fresha<T>(metodo: string, caminho: string, corpo?: unknown): Prom
   return (await r.json()) as T;
 }
 
-export function portasDasOrdens(admin: SupabaseClient, organizationId: string, telefoneDaGerencia: string): PortasDasOrdens {
+export function portasDasOrdens(admin: SupabaseClient, organizationId: string, telefoneDaGerencia: string, requestId: string): PortasDasOrdens {
   const tabela = () => admin.from("ordens_do_gerente");
   const zap = whatsappDaGerencia(admin, organizationId, telefoneDaGerencia);
   const agendamento = (id: string) => `/agendamentos/${encodeURIComponent(id)}`;
@@ -95,6 +97,12 @@ export function portasDasOrdens(admin: SupabaseClient, organizationId: string, t
       return { perguntas, aberto: perguntas.length > 0, aConfirmar: abertos.some((o) => o.status === "a_confirmar") };
     },
     ler: (texto, anterior) => lerOrdem(organizationId, null, texto, anterior, new Date()),
+    ravena: () => canaisDeAtendimento(admin, organizationId),
+    mudarRavena: async (ligada, numero) => {
+      const canais = (await canaisDeAtendimento(admin, organizationId)).filter((c) => !numero || c.numero === numero).map((c) => c.id);
+      if (canais.length === 0) throw new Error("nenhum número com a assistente");
+      return mudarIa(admin, { organizationId, canais, ligada, requestId, usuario: null });
+    },
     agenda: (de, ate) => fresha<EventoDaAgenda[]>("GET", `/agendamentos?inicio=${de}&fim=${ate}&profissional_id=${SHIRLEY}`),
     encaixe: async (id, dia, hora) =>
       (await fresha<{ recusa: string | null }>("GET", `${agendamento(id)}/encaixe?dia=${dia}&hora=${encodeURIComponent(hora)}`)).recusa,

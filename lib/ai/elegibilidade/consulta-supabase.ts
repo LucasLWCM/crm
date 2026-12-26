@@ -118,6 +118,7 @@ export async function decidirElegibilidadeDaConversaViaSupabase(
   const estado = montarEstadoDeElegibilidade({
     orgStatus: row.organizations?.status ?? null,
     canalDesativado: row.channel_sessions?.metadata?.["disabled"] ?? null,
+    metadataDoCanal: row.channel_sessions?.metadata,
     aiGate: row.channel_sessions?.metadata?.["ai_gate"] ?? null,
     aiGateMode: row.channel_sessions?.metadata?.["ai_gate_mode"] ?? null,
     aiTestPhoneNumbers: row.channel_sessions?.metadata?.["ai_test_phone_numbers"] ?? null,

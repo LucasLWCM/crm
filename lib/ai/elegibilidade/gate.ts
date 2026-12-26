@@ -39,6 +39,7 @@
 import { AI_GATE_PRE_GO_LIVE, contatoPodeTestar } from "./pre-go-live";
 import { ehContatoInterno } from "@/lib/contacts/tags-internas";
 import { ehContatoDaEquipe } from "@/lib/contacts/tags-da-equipe";
+import { iaDesligada } from "@/lib/channels/ia-desligada";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
 
@@ -70,6 +71,11 @@ export interface EstadoDeElegibilidade {
    * Veto que vale SEMPRE (mesmo com o gate aberto): desativado nunca atende.
    */
   canalDesativado: boolean;
+  /**
+   * A equipe desligou a assistente neste número (`lib/channels/ia-desligada.ts`): o WhatsApp segue para a
+   * equipe, e o que chega fica pendente para quando religarem.
+   */
+  iaDesligada: boolean;
   /** `channel_sessions.metadata.ai_gate` já normalizado. */
   modo: AiGateMode;
   /** `contacts.force_human` — a trava irrevogável pelo agente (regra dura 2). */
@@ -136,6 +142,7 @@ export interface EstadoDeElegibilidade {
 export type MotivoDeElegibilidade =
   | "org_nao_operante"
   | "canal_desativado"
+  | "ia_desligada"
   | "gate_aberto"
   | "force_human"
   | "ai_opt_out"
@@ -212,6 +219,11 @@ export function decidirElegibilidade(e: EstadoDeElegibilidade): DecisaoDeElegibi
   // robô no número não quer que ele responda a equipe, sócio ou família.
   if (e.contatoInterno) {
     return { permite: false, motivo: "contato_interno", bloqueioPorAllowlist: false };
+  }
+
+  // Depois dos vetos do CONTATO: quem nunca é atendido não pode sair daqui com o motivo que deixa pendência.
+  if (e.iaDesligada) {
+    return { permite: false, motivo: "ia_desligada", bloqueioPorAllowlist: false };
   }
 
   // F4, Task 1: teto de respostas da IA para visitante anônimo. Só se aplica a
@@ -293,6 +305,8 @@ export function montarEstadoDeElegibilidade(raw: {
   orgStatus: string | null | undefined;
   /** `channel_sessions.metadata.disabled` (cru); só `true` desliga. */
   canalDesativado?: unknown;
+  /** `channel_sessions.metadata` cru. Obrigatório como CHAVE: quem monta não pode esquecer o desligamento. */
+  metadataDoCanal: unknown;
   aiGateMode?: unknown;
   aiTestPhoneNumbers?: unknown;
   contactPhoneNumber?: string | null;
@@ -340,6 +354,7 @@ export function montarEstadoDeElegibilidade(raw: {
   return {
     orgStatus: raw.orgStatus ?? null,
     canalDesativado: raw.canalDesativado === true,
+    iaDesligada: iaDesligada(raw.metadataDoCanal),
     modo,
     forceHuman: raw.forceHuman === true,
     contatoInterno: ehContatoInterno(raw.contactTags, tagsInternasDaOrg(raw.orgSettings)),

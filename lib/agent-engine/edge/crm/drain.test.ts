@@ -665,6 +665,7 @@ function poolElegibilidade(
     forceHuman?: boolean;
     assigneeKind?: string | null;
     botSilencedUntil?: string | null;
+    iaDesligadaEm?: string;
     orgStatus?: string | null;
     provider?: string;
     tetoDoAnonimo?: number;
@@ -690,6 +691,7 @@ function poolElegibilidade(
               ai_gate: opts.aiGate ?? null,
               ai_gate_mode: opts.aiGateMode ?? null,
               ai_test_phone_numbers: opts.aiTestPhoneNumbers ?? [],
+              ia_desligada_em: opts.iaDesligadaEm ?? null,
               ...(opts.tetoDoAnonimo !== undefined
                 ? { webchat: { teto_anonimo: opts.tetoDoAnonimo } }
                 : {}),
@@ -728,6 +730,7 @@ const MOTIVOS_DA_PAUSA = [
   ['force_human', { forceHuman: true }],
   ['conversa_silenciada', { botSilencedUntil: 'infinity' }],
   ['conversa_de_humano', { assigneeKind: 'user' }],
+  ['ia_desligada', { iaDesligadaEm: '2026-12-26T12:00:00Z' }],
 ] as const;
 
 for (const [motivo, opts] of MOTIVOS_DA_PAUSA) {

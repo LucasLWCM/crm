@@ -6,11 +6,15 @@
  * sem resposta até escrever de novo. Aqui a pausa vencida passa pela mesma retomada do botão
  * "Devolver ao automático" (`retomada-ao-devolver.ts`), uma vez só por pausa. Só vale para o agente
  * com `resume_on_handback` ligado.
+ *
+ * Religar a assistente no número (`lib/channels/ia-desligada.ts`) usa a mesma fila: as conversas do período
+ * chegam aqui com a pausa vencida no instante do clique, e aí não se espera a 1 hora da última fala da equipe.
  */
 import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { estadoDaIa } from "@/lib/channels/ia-desligada";
 import { logger } from "@/lib/logger";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 
@@ -41,13 +45,18 @@ export function decidirRetomadaDaPausa(f: {
   silenciadaAte: Date;
   agora: Date;
   fuso: string;
+  /** Quando a equipe religou a assistente neste número. */
+  religadaEm?: Date | null;
 }): "retomar" | "esperar" | "nada" {
   const ultima = f.falas[0];
   const daEquipe = f.falas.find(eFalaDaEquipe);
-  if (!ultima || !daEquipe) return "nada";
+  if (!ultima) return "nada";
   const agora = f.agora.getTime();
+  const religou =
+    !!f.religadaEm && f.silenciadaAte.getTime() === f.religadaEm.getTime() && (!daEquipe || daEquipe.em <= f.religadaEm);
+  if (!daEquipe) return religou && ultima.direction === "inbound" ? "retomar" : "nada";
   // Resposta pelo CRM cala só 5 minutos; a retomada dá à equipe a mesma hora do celular.
-  if (agora < Math.max(f.silenciadaAte.getTime(), daEquipe.em.getTime() + PRAZO_DO_SILENCIO_MS)) return "esperar";
+  if (!religou && agora < Math.max(f.silenciadaAte.getTime(), daEquipe.em.getTime() + PRAZO_DO_SILENCIO_MS)) return "esperar";
   if (ultima.direction === "inbound") return "retomar";
   if (!ultimaFalaEDaEquipe(ultima)) return "nada";
 
@@ -89,14 +98,23 @@ export function idDaPausa(conversationId: string, silenciadaAte: string): string
 
 /** Devolve quantas conversas foram retomadas. Uma conversa com erro não segura as outras. */
 export async function retomarPausasVencidas(admin: SupabaseClient, agora: Date = new Date()): Promise<number> {
-  const { data, error } = await admin
+  // Com a assistente desligada no número, a pausa vencida espera religarem.
+  const { data: desligados, error: erroDosCanais } = await admin
+    .from("channel_sessions")
+    .select("id")
+    .not("metadata->>ia_desligada_em", "is", null);
+  if (erroDosCanais) throw new Error(`channel_sessions: ${erroDosCanais.message}`);
+
+  let procura = admin
     .from("conversations")
-    .select("id, organization_id, bot_silenced_until, organizations(timezone)")
+    .select("id, organization_id, bot_silenced_until, organizations(timezone), channel_sessions:channel_session_id(metadata)")
     .eq("is_group", false)
     .is("assigned_to_user_id", null)
     .in("status", ["open", "pending", "claimed", "ai_handling"])
     .lte("bot_silenced_until", agora.toISOString())
-    .gte("bot_silenced_until", new Date(agora.getTime() - PROCURA_ATE_MS).toISOString())
+    .gte("bot_silenced_until", new Date(agora.getTime() - PROCURA_ATE_MS).toISOString());
+  if (desligados?.length) procura = procura.not("channel_session_id", "in", `(${desligados.map((c) => c.id).join(",")})`);
+  const { data, error } = await procura
     .order("bot_silenced_until", { ascending: false })
     .limit(LOTE);
   if (error) throw new Error(`conversations: ${error.message}`);
@@ -110,6 +128,7 @@ export async function retomarPausasVencidas(admin: SupabaseClient, agora: Date =
     organization_id: string;
     bot_silenced_until: string;
     organizations: { timezone: string | null } | null;
+    channel_sessions: { metadata: unknown } | null;
   }>) {
     if (paradas.has(c.organization_id)) continue;
     try {
@@ -130,6 +149,7 @@ export async function retomarPausasVencidas(admin: SupabaseClient, agora: Date =
         silenciadaAte: new Date(c.bot_silenced_until),
         agora,
         fuso: c.organizations?.timezone || "America/Sao_Paulo",
+        religadaEm: estadoDaIa(c.channel_sessions?.metadata).religadaEm,
       });
       if (decisao === "esperar") continue;
       if (decisao === "retomar") {

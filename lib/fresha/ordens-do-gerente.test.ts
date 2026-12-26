@@ -40,6 +40,9 @@ function mundo(hora = "10:00") {
     agendaFora: false,
     respondeuEm: null as string | null,
     canal: true,
+    ravena: [{ numero: "shirley" as const, iaDesligada: false }, { numero: "salao" as const, iaDesligada: false }],
+    pendentes: 0,
+    ravenaFora: false,
   };
   let n = 0;
   const enviados = new Set<string>();
@@ -63,6 +66,13 @@ function mundo(hora = "10:00") {
       m.leituras.push({ texto, anterior });
       const r = m.ia.shift();
       return r ? { ...VAZIO, ...r } : null;
+    },
+    ravena: async () => m.ravena,
+    mudarRavena: async (ligar, numero) => {
+      if (m.ravenaFora) throw new Error("fora");
+      const quais = m.ravena.filter((c) => (!numero || c.numero === numero) && c.iaDesligada === ligar);
+      quais.forEach((c) => (c.iaDesligada = !ligar));
+      return { mudou: quais.length > 0, conversas: ligar && quais.length ? m.pendentes : 0 };
     },
     agenda: async (de, ate) => {
       if (m.agendaFora) throw new Error("fora");
@@ -470,5 +480,58 @@ describe("reabrir e trocar de assunto", () => {
     m.canal = false;
     await diz("agenda de hoje");
     expect(m.ordens).toEqual([]);
+  });
+});
+
+describe("ligar e desligar a Ravena", () => {
+  it("desliga na hora, sem IA e sem 'sim', e continua atendendo a gerência", async () => {
+    const { m, diz, ultima } = mundo();
+    await diz("Desativa a Ravena");
+    expect(m.ravena.every((c) => c.iaDesligada)).toBe(true);
+    expect(m.leituras).toEqual([]);
+    expect(ultima().texto).toContain("parei de atender");
+    await diz("quais são os agendamentos de hoje?", { tipo: "agenda", dia: HOJE });
+    expect(ultima().texto).toContain("Maria Silva");
+  });
+
+  it("um número só, e a resposta diz como ficou cada um", async () => {
+    const { m, diz, ultima } = mundo();
+    await diz("desliga a Ravena da Shirley");
+    expect(m.ravena.map((c) => c.iaDesligada)).toEqual([true, false]);
+    expect(ultima().texto).toContain("atendendo as clientes no *WhatsApp do salão*");
+    expect(ultima().texto).toContain("desligada no *WhatsApp da Shirley*");
+  });
+
+  it("religar diz quantas conversas vai conferir; repetir não muda nada", async () => {
+    const { m, diz, ultima } = mundo();
+    m.pendentes = 3;
+    await diz("desliga a Ravena");
+    await diz("liga a Ravena");
+    expect(m.ravena.some((c) => c.iaDesligada)).toBe(false);
+    expect(ultima().texto).toContain("as 3 conversas");
+    await diz("liga a Ravena");
+    expect(ultima().texto).toContain("Já estava assim");
+  });
+
+  it("na dúvida, atrasada ou com falha: não promete nada", async () => {
+    const { m, diz, ultima } = mundo();
+    await diz("não desliga a Ravena");
+    expect(ultima().texto).toContain("Estou atendendo");
+    await diz("desliga a Ravena", undefined, { em: new Date(m.agora.getTime() - 40 * 60_000).toISOString() });
+    expect(ultima().texto).toContain("não mudei nada");
+    expect(m.ravena.some((c) => c.iaDesligada)).toBe(false);
+    m.ravenaFora = true;
+    await diz("desliga a Ravena");
+    expect(ultima().texto).toContain("Não consegui confirmar");
+  });
+
+  it("não derruba o pedido aberto, e a prévia avisa que quem responde a cliente é a equipe", async () => {
+    const { m, diz, ultima } = mundo();
+    await diz("desliga a Ravena");
+    await diz("desmarque as clientes de hoje à tarde", TARDE);
+    expect(ultima().texto).toContain("é a equipe");
+    await diz("liga a Ravena");
+    await diz("sim");
+    expect(m.clientes).toHaveLength(3);
   });
 });
