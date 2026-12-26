@@ -107347,3 +107347,71 @@ alter table public.confirmacoes_de_horario
   drop constraint if exists confirmacoes_de_horario_numero_check;
 alter table public.confirmacoes_de_horario
   add constraint confirmacoes_de_horario_numero_check check (numero in ('shirley', 'salao'));
+
+
+-- ── 9790: vagas da lista de espera (uma cliente avisada por vez) ──
+
+create table if not exists public.vagas_da_espera (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  espera_id text not null,
+  status text not null default 'esperando' check (status in ('esperando', 'oferecida', 'encerrada')),
+  livres text[] not null default '{}',
+  abertas jsonb not null default '{}'::jsonb,
+  dias_oferecidos text[] not null default '{}',
+  oferta text,
+  oferecida_em timestamptz,
+  contact_id uuid references public.contacts(id) on delete set null,
+  conversation_id uuid references public.conversations(id) on delete set null,
+  motivo text,
+  mudou_em timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (organization_id, espera_id)
+);
+
+alter table public.vagas_da_espera enable row level security;
+
+drop policy if exists vagas_da_espera_select on public.vagas_da_espera;
+create policy vagas_da_espera_select on public.vagas_da_espera
+  for select to authenticated using (organization_id in (select public.fn_user_org_ids()));
+
+revoke all on public.vagas_da_espera from public, anon, authenticated;
+grant select on public.vagas_da_espera to authenticated;
+grant select, insert, update, delete on public.vagas_da_espera to service_role;
+
+-- ── 9791: orçamentos de mechas (cobrados da equipe até a resposta) ──
+--
+-- O teste é da agenda da Fresha e não é copiado: a linha guarda o dia e o id da cliente lá, e nome,
+-- telefone e horário voltam da agenda na hora de escrever.
+--
+-- Escrita só pelo cron (service_role). Leitura por quem é da organização.
+-- Reaplicável: `if not exists`, `drop policy if exists`.
+
+create table if not exists public.orcamentos_de_mechas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  cliente_id text not null,
+  dia date not null,
+  status text not null default 'pendente'
+    check (status in ('pendente', 'a_confirmar', 'enviando', 'enviado', 'dispensado', 'falhou')),
+  orcamento text,
+  rodada text,
+  visto_ate timestamptz,
+  perguntas text[] not null default '{}',
+  contact_id uuid references public.contacts(id) on delete set null,
+  conversation_id uuid references public.conversations(id) on delete set null,
+  motivo text,
+  mudou_em timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (organization_id, dia, cliente_id)
+);
+
+alter table public.orcamentos_de_mechas enable row level security;
+
+drop policy if exists orcamentos_de_mechas_select on public.orcamentos_de_mechas;
+create policy orcamentos_de_mechas_select on public.orcamentos_de_mechas
+  for select to authenticated using (organization_id in (select public.fn_user_org_ids()));
+
+revoke all on public.orcamentos_de_mechas from public, anon, authenticated;
+grant select on public.orcamentos_de_mechas to authenticated;
+grant select, insert, update, delete on public.orcamentos_de_mechas to service_role;

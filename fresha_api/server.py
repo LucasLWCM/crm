@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, model_validator
 from . import client as fresha
 from .config import SessionExpired
 from .mcp_endpoint import router as mcp_router
-from .mcp_endpoint import a_confirmar, visitas
+from .mcp_endpoint import a_confirmar, testes_de_mechas, vagas_da_espera, visitas
 
 API_KEY = os.environ.get("API_KEY", "")
 
@@ -187,6 +187,12 @@ def listar_a_confirmar(dia: date):
     return a_confirmar(dia.isoformat())
 
 
+@app.get("/testes-de-mechas", dependencies=auth, tags=["agendamentos"])
+def listar_testes_de_mechas(desde: date):
+    """Testes de mechas já feitos desde esse dia, para a rotina do CRM que cobra o orçamento da equipe."""
+    return testes_de_mechas(desde.isoformat())
+
+
 @app.get("/agendamentos/{agendamento_id}", dependencies=auth, tags=["agendamentos"])
 def ver_agendamento(agendamento_id: str):
     return fresha.get_appointment(agendamento_id)
@@ -195,7 +201,7 @@ def ver_agendamento(agendamento_id: str):
 @app.post("/agendamentos", dependencies=auth, tags=["agendamentos"], status_code=201)
 def criar_agendamento(a: NovoAgendamento):
     return fresha.book_appointment(
-        a.cliente_id, a.nivel_preco_id, a.profissional_id, a.data.isoformat(), a.hora,
+        a.cliente_id, [a.nivel_preco_id], a.profissional_id, a.data.isoformat(), a.hora,
         duration_seconds=a.duracao_minutos * 60 if a.duracao_minutos else None,
     )
 
@@ -229,6 +235,12 @@ def ver_lista_espera(
         to_date=fim.isoformat() if fim else None,
         employee_id=profissional_id,
     )
+
+
+@app.get("/vagas-da-espera", dependencies=auth, tags=["lista de espera"])
+def listar_vagas_da_espera():
+    """Quem espera, por ordem de chegada, com os horários livres que servem para ela, para o CRM avisar."""
+    return vagas_da_espera()
 
 
 @app.post("/lista-espera", dependencies=auth, tags=["lista de espera"], status_code=201)

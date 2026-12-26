@@ -84,26 +84,26 @@ def _price_str(price) -> str:
     return str(int(f)) if f.is_integer() else str(f)
 
 
+def _novo_servico(pricing_level_id: str, employee_id: str, day: str, start: str, duration_seconds: Optional[int] = None) -> dict:
+    """Duração e preço vêm do catálogo."""
+    info = pricing_level_info(pricing_level_id)
+    h, m = _split_time(start)
+    return _leitura.booking_input(
+        str(pricing_level_id), _price_str(info["price"]), duration_seconds or info["durationSeconds"], str(employee_id), day, h, m
+    )
+
+
 def book_appointment(
     customer_id: str,
-    pricing_level_id: str,
+    pricing_level_ids: list[str],
     employee_id: str,
     day: str,
     start: str,
     duration_seconds: Optional[int] = None,
 ) -> dict:
-    """Cria agendamento. day='2026-11-24', start='17:50'. Duração e preço vêm do catálogo."""
-    info = pricing_level_info(pricing_level_id)
-    h, m = _split_time(start)
+    """Cria UM agendamento, com todos os serviços na mesma comanda. day='2026-11-24', start='17:50'."""
     return _leitura.create_appointment(
-        customer_id=str(customer_id),
-        service_pricing_level_id=str(pricing_level_id),
-        employee_id=str(employee_id),
-        appt_date=day,
-        hour=h,
-        minute=m,
-        duration_seconds=duration_seconds or info["durationSeconds"],
-        catalog_price=_price_str(info["price"]),
+        str(customer_id), [_novo_servico(pid, employee_id, day, start, duration_seconds) for pid in pricing_level_ids]
     )
 
 
@@ -138,25 +138,39 @@ def get_appointment(appointment_id: str) -> dict:
     }
 
 
-def reschedule(appointment_id: str, day: str, start: str, notify_customer: bool = False) -> dict:
-    """Muda data/horário de um agendamento de um serviço só."""
-    appt = get_appointment(appointment_id)
-    if len(appt["bookings"]) != 1:
-        raise ValueError("Remarcar só é suportado para agendamentos com um serviço.")
-    info = pricing_level_info(appt["bookings"][0]["pricingLevelId"])
+def _alterar(appointment_id: str, day: Optional[str], start: Optional[str], novos: list[str], notify_customer: bool) -> dict:
+    """Move todos os serviços do agendamento e acrescenta os `novos`. Sem dia e hora, fica onde está."""
+    appt = _gestao.get_appointment(str(appointment_id))["data"]["appointment"]
+    inicios = {b["startWallClock"][:16] for b in appt["bookings"]}
+    if len(inicios) != 1:
+        raise ValueError("Os serviços desse agendamento começam em horários diferentes.")
+    atual = inicios.pop()
+    day, start = day or atual[:10], start or atual[11:16]
+    niveis = {str(b["servicePricingLevelId"]) for b in appt["bookings"]}
     h, m = _split_time(start)
-    result = _gestao.reschedule_appointment(
-        appointment_id=str(appointment_id),
+    result = _gestao.update_appointment(
+        appt,
         new_date=day,
         new_time_hours=h,
         new_time_minutes=m,
-        catalog_price=_price_str(info["price"]),
+        catalog_prices={n: _price_str(pricing_level_info(n)["price"]) for n in niveis},
+        novos=[_novo_servico(pid, appt["bookings"][0]["employees"][0]["id"], day, start) for pid in novos],
         notify_customer=notify_customer,
     )
     payload = result["data"]["AppointmentsManager_updateAppointmentByEmployee"]["result"]
     if not payload["__typename"].endswith("Success"):
-        raise RuntimeError(f"Fresha não confirmou a remarcação: {payload}")
+        raise RuntimeError(f"Fresha não confirmou a alteração: {payload}")
     return {"appointmentId": str(appointment_id), "day": day, "start": start}
+
+
+def reschedule(appointment_id: str, day: str, start: str, notify_customer: bool = False) -> dict:
+    """Muda data/horário do agendamento, com todos os serviços dele."""
+    return _alterar(appointment_id, day, start, [], notify_customer)
+
+
+def add_services(appointment_id: str, pricing_level_ids: list[str]) -> dict:
+    """Acrescenta serviços a um agendamento que já existe: mesma comanda, mesma hora, mesma profissional."""
+    return _alterar(appointment_id, None, None, pricing_level_ids, False)
 
 
 STATUS_ALIASES = {
@@ -192,7 +206,7 @@ def cancel(appointment_id: str, reason_id: Optional[str] = None, notify_customer
 
 __all__ = [
     "SessionExpired", "check_session", "list_staff", "list_services", "list_client_services", "is_internal_service", "list_appointments",
-    "search_clients", "create_client", "book_appointment", "get_appointment", "reschedule",
+    "search_clients", "create_client", "book_appointment", "get_appointment", "reschedule", "add_services",
     "set_status", "cancel", "get_status_labels", "get_cancellation_reasons", "pricing_level_info",
     "list_waitlist", "add_to_waitlist", "remove_from_waitlist",
 ]

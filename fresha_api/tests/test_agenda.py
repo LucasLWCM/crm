@@ -11,7 +11,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
 
-from fresha_api import _leitura, client
+from fresha_api import _gestao, _leitura, client
 from fresha_api import mcp_endpoint as mcp
 
 SHIRLEY = "2715506"
@@ -181,6 +181,22 @@ class HorariosLivres(Base):
         self.recusa("equipe", mcp._call_tool, "fresha_ver_horarios_livres", {"profissional_id": "999"})
 
 
+class TestesDeMechas(Base):
+    def test_so_teste_de_mechas_ja_terminado_e_com_presenca(self):
+        feito = lambda ini, fim, **k: {**ag(ini, fim, k.pop("servico", "Teste de mechas"), **k)}
+        self.eventos = [
+            feito("2026-12-22T09:00", "2026-12-22T09:30", cliente="1"),
+            feito("2026-12-22T09:00", "2026-12-22T09:30", cliente="2", servico="Avaliação"),
+            feito("2026-12-22T18:00", "2026-12-22T18:30", cliente="3"),
+            {**feito("2026-12-22T10:00", "2026-12-22T10:30", cliente="4"), "systemStatus": "NO_SHOW"},
+            {**feito("2026-12-22T10:00", "2026-12-22T10:30", cliente="5"), "systemStatus": "CANCELLED"},
+            {**feito("2026-12-22T10:00", "2026-12-22T10:30", cliente="6"), "employeeId": MAJU, "customerName": "Bia Souza"},
+        ]
+        linhas = mcp.testes_de_mechas("2026-12-20")
+        self.assertEqual([(l["cliente_id"], l["hora"], l["numero"]) for l in linhas], [("1", "09:00", "shirley"), ("6", "10:00", "salao")])
+        self.assertEqual((linhas[1]["nome"], linhas[1]["profissional"]), ("Bia Souza", "Maju"))
+
+
 class PausaDepoisDeTresSeguidos(Base):
     """Até 3 atendimentos da Shirley de 30 em 30 min; o próximo só 1 hora depois do início do terceiro."""
 
@@ -274,7 +290,7 @@ class Agendar(Base):
     def test_agenda_e_devolve_o_id(self):
         texto, _ = self.agendar("2026-12-23", "14:00")
         self.assertIn("agendamento_id=novo1", texto)
-        self.f.book_appointment.assert_called_once_with(ANA, CORTE, SHIRLEY, "2026-12-23", "14:00")
+        self.f.book_appointment.assert_called_once_with(ANA, [CORTE], SHIRLEY, "2026-12-23", "14:00")
 
     def test_recusas_de_horario(self):
         self.eventos = [bloqueio("2026-12-25T09:00", "2026-12-25T18:30"), ag("2026-12-23T09:00", "2026-12-23T10:30")]
@@ -305,21 +321,38 @@ class Agendar(Base):
         self.eventos = [ag("2026-12-23T09:00", "2026-12-23T10:30", cliente=ANA)]
         self.recusa("já tem", self.agendar, "2026-12-23", "15:00")
 
-    def test_combo_marca_tratamento_primeiro(self):
-        self.agendar("2026-12-23", "14:00", (CORTE, TRAT))
-        self.assertEqual([c.args[1] for c in self.f.book_appointment.call_args_list], [TRAT, CORTE])
+    def test_dois_servicos_saem_num_agendamento_so(self):
+        texto, dados = self.agendar("2026-12-23", "14:00", (CORTE, TRAT))
+        self.f.book_appointment.assert_called_once_with(ANA, [CORTE, TRAT], SHIRLEY, "2026-12-23", "14:00")
+        self.assertEqual(dados["agendamento_ids"], ["novo1"])
+        self.assertIn("Corte de cabelo, Tratamento", texto)
 
-    def test_corte_entra_se_a_propria_cliente_ja_faz_tratamento(self):
-        self.eventos = [ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA), ag("2026-12-23T14:00", "2026-12-23T15:30")]
+    def test_enquanto_a_lista_atrasa_os_dois_servicos_ocupam_a_agenda(self):
+        self.agendar("2026-12-23", "14:00", (CORTE, TRAT))
+        dela = [e["serviceName"] for e in mcp._agenda_de(SHIRLEY, date(2026, 12, 23), date(2026, 12, 23))]
+        self.assertEqual(dela, ["Corte de cabelo", "Tratamento"])
+
+    def test_servico_pedido_depois_entra_na_mesma_comanda(self):
+        self.eventos = [ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A9"), ag("2026-12-23T14:00", "2026-12-23T15:30")]
+        _, dados = self.agendar("2026-12-23", "14:00")
+        self.f.add_services.assert_called_once_with("A9", [CORTE])
+        self.f.book_appointment.assert_not_called()
+        self.assertEqual(dados["agendamento_ids"], ["A9"])
+        dela = [e["serviceName"] for e in mcp._agenda_de(SHIRLEY, date(2026, 12, 23), date(2026, 12, 23)) if e["appointmentId"] == "A9"]
+        self.assertEqual(dela, ["Tratamento", "Corte de cabelo"])
+
+    def test_comanda_que_nao_aceita_mais_um_servico_vira_outra(self):
+        self.eventos = [ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A9")]
+        self.f.add_services.side_effect = ValueError("horários diferentes")
         self.agendar("2026-12-23", "14:00")
         self.f.book_appointment.assert_called_once()
 
-    def test_combo_pela_metade_avisa_a_equipe(self):
-        self.f.book_appointment.side_effect = [{"appointmentId": "n1"}, RuntimeError("caiu")]
-        with self.assertRaises(mcp.Recusa) as c:
-            self.agendar("2026-12-23", "14:00", (CORTE, TRAT))
-        self.assertIn("n1", str(c.exception))
-        self.assertIn("equipe", str(c.exception))
+    def test_falha_ao_juntar_nao_marca_de_novo(self):
+        self.eventos = [ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A9")]
+        self.f.add_services.side_effect = RuntimeError("caiu")
+        with self.assertRaises(RuntimeError):
+            self.agendar("2026-12-23", "14:00")
+        self.f.book_appointment.assert_not_called()
 
     def test_cliente_de_outro_telefone_e_recusada(self):
         self.recusa("cadastro", self.agendar, "2026-12-23", "14:00", cliente=BIA)
@@ -365,7 +398,26 @@ class DaPropriaCliente(Base):
         self.recusa("ocupado", self.remarcar, "A1", "2026-12-23", "16:00")
         self.recusa("já está", self.remarcar, "A1", "2026-12-23", "14:00")
 
-    def test_remarcar_combo_vai_para_a_equipe(self):
+    def test_remarca_os_dois_servicos_da_mesma_comanda(self):
+        self.eventos.append(ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A1"))
+        self.remarcar("A1", "2026-12-23", "15:00")
+        self.f.reschedule.assert_called_once_with("A1", "2026-12-23", "15:00", False)
+        dela = [e["serviceName"] for e in mcp._agenda_de(SHIRLEY, date(2026, 12, 23), date(2026, 12, 23)) if e["appointmentId"] == "A1"]
+        self.assertEqual(len(dela), 2)
+
+    def test_comanda_com_horarios_ou_profissionais_diferentes_vai_para_a_equipe(self):
+        base = list(self.eventos)
+        for outro in (ag("2026-12-23T15:30", "2026-12-23T16:30", "Tratamento", ANA, "A1"),
+                      ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A1", prof="999")):
+            self.eventos = base + [outro]
+            self.recusa("equipe", self.remarcar, "A1", "2026-12-23", "10:00")
+
+    def test_cancelar_diz_tudo_o_que_saiu(self):
+        self.eventos.append(ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A1"))
+        texto, _ = mcp._call_tool("fresha_confirmar_ou_cancelar", {"agendamento_id": "A1", "acao": "cancelar"}, FONE_ANA)
+        self.assertIn("Corte de cabelo, Tratamento", texto)
+
+    def test_remarcar_agendamentos_separados_no_mesmo_dia_vai_para_a_equipe(self):
         self.eventos.append(ag("2026-12-23T14:00", "2026-12-23T15:15", "Tratamento", ANA, "A2"))
         self.recusa("equipe", self.remarcar, "A1", "2026-12-23", "15:00")
 
@@ -766,7 +818,7 @@ class HorarioPassadoPelaEquipe(Base):
 
     def test_vale_fora_da_grade_e_acima_do_limite_de_cortes(self):
         self.pedir("12:15", ("12:15",), passado_pela_equipe=True)
-        self.assertEqual(self.f.book_appointment.call_count, 2)
+        self.f.book_appointment.assert_called_once()
 
     def test_sem_a_equipe_ter_escrito_a_hora_a_regra_continua(self):
         self.recusa("seguidos", self.pedir, equipe=(), passado_pela_equipe=True)
@@ -883,6 +935,13 @@ class ConfirmacaoDeHorario(Base):
         mcp._guardar_sem_telefone("contato:abc", {"cliente_id": ANA, "nome": "Ana"})
         self.assertEqual({l["cliente"] for l in mcp.a_confirmar(self.DIA)}, {"contato:abc", f"sem_telefone:{BIA}"})
 
+    def test_dois_servicos_na_mesma_comanda_sao_um_agendamento(self):
+        self.eventos = [
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1"),
+            ag(f"{self.DIA}T10:00", f"{self.DIA}T11:15", "Tratamento", cliente=ANA, aid="1"),
+        ]
+        self.assertEqual([a["agendamento_id"] for a in mcp.a_confirmar(self.DIA)[0]["agendamentos"]], ["1"])
+
     def test_o_sim_da_cliente_confirma_tudo_o_que_ela_tem_no_dia(self):
         self.eventos = [
             ag(f"{self.DIA}T10:00", f"{self.DIA}T11:00", cliente=ANA, aid="1"),
@@ -938,7 +997,7 @@ class NumeroDoSalao(Base):
         return self.chamar("fresha_agendar", data=self.DIA, hora=hora, niveis_preco_ids=list(servicos), **args)
 
     def quem_marcou(self):
-        return [(c.args[1], c.args[2]) for c in self.f.book_appointment.call_args_list]
+        return [(pid, c.args[2]) for c in self.f.book_appointment.call_args_list for pid in c.args[1]]
 
     def test_tratamento_finalizacao_detox_e_penteado_vao_para_a_ana_sem_perguntar(self):
         for servicos in ([TRAT], [FINAL], [DETOX], [PENTEADO], [TRAT, FINAL]):
@@ -975,7 +1034,7 @@ class NumeroDoSalao(Base):
         self.eventos = [ag(f"{self.DIA}T15:30", f"{self.DIA}T17:00", prof=MAJU)]
         self.assertIn("14:00", self.vagas(CORTE, TRAT, profissional="maju")[1])
         self.marcar("14:00", CORTE, TRAT, profissional="maju")
-        self.assertEqual(self.quem_marcou(), [(TRAT, MAJU), (CORTE, MAJU)])
+        self.assertEqual(self.quem_marcou(), [(CORTE, MAJU), (TRAT, MAJU)])
 
     def test_meio_dia_e_livre_ate_ter_trava_de_almoco(self):
         self.assertIn("12:00", self.vagas(FINAL)[1])
@@ -1124,6 +1183,145 @@ class LembretePorNumero(Base):
         self.ligar()
         self.assertEqual(confirmar("s1")["agendamento_ids"], ["s1", "p1"])
         self.assertEqual(confirmar("p1")["agendamento_ids"], ["s1", "p1"])
+
+
+class VagasDaEspera(Base):
+    """Quem está na lista de espera e os horários que hoje serviriam para ela."""
+
+    DIA = "2026-12-23"
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(NIVEIS, NIVEIS_DO_SALAO)
+        p.start()
+        self.addCleanup(p.stop)
+        self.f.list_waitlist.side_effect = lambda *_a, **_k: self.espera
+        self.espera = [self.pedido()]
+
+    def pedido(self, eid="e1", cliente=ANA, servicos=(CORTE,), profs=(SHIRLEY,), periodos=None, criada="2026-12-20T10:00:00Z"):
+        return {
+            "waitlistId": eid, "customerId": cliente, "customerName": "Ana Sigilosa", "customerPhone": "+55 67 91111-2222",
+            "createdAt": criada, "status": "REQUESTED",
+            "services": [{"pricingLevelId": s, "serviceName": "x", "employees": [{"id": p} for p in profs]} for s in servicos],
+            "preferredTimes": periodos or [{"fromDate": self.DIA, "toDate": self.DIA, "fromTime": None, "toTime": None}],
+        }
+
+    def vagas(self, i=0):
+        return mcp.vagas_da_espera()[i]["vagas"]
+
+    def test_so_os_horarios_que_a_agenda_aceita(self):
+        self.eventos = [ag(f"{self.DIA}T09:00", f"{self.DIA}T10:30"), bloqueio(f"{self.DIA}T13:00", f"{self.DIA}T18:30")]
+        linha = mcp.vagas_da_espera()[0]
+        self.assertEqual({v["hora"] for v in linha["vagas"]}, {"09:30", "10:00", "10:30", "11:00", "11:30"})
+        self.assertEqual({(v["dia"], v["profissional"]) for v in linha["vagas"]}, {(self.DIA, "Shirley")})
+        self.assertEqual((linha["espera_id"], linha["nome"], linha["numero"], linha["servicos"]), ("e1", "Ana", "shirley", ["Corte de cabelo"]))
+
+    def test_respeita_o_periodo_pedido(self):
+        self.espera = [self.pedido(periodos=[{"fromDate": self.DIA, "toDate": self.DIA, "fromTime": "14:00:00", "toTime": "15:00:00"}])]
+        self.assertEqual([v["hora"] for v in self.vagas()], ["14:00", "14:30", "15:00"])
+
+    def test_dia_em_que_ela_ja_tem_horario_fica_de_fora(self):
+        self.eventos = [ag(f"{self.DIA}T09:00", f"{self.DIA}T10:30", cliente=ANA)]
+        self.assertEqual(self.vagas(), [])
+
+    def test_sem_preferencia_vale_shirley_ou_maju_pelo_numero_do_salao(self):
+        self.espera = [self.pedido(profs=())]
+        linha = mcp.vagas_da_espera()[0]
+        self.assertEqual(linha["numero"], "salao")
+        self.assertEqual({v["profissional"] for v in linha["vagas"]}, {"Shirley", "Maju"})
+
+    def test_tratamento_sem_preferencia_e_com_a_ana(self):
+        self.espera = [self.pedido(profs=(), servicos=(TRAT,))]
+        self.assertEqual({v["profissional"] for v in self.vagas()}, {"Ana"})
+
+    def test_quem_e_da_equipe_ou_de_outra_profissional_nao_entra(self):
+        self.espera = [self.pedido(servicos=(MAQUIAGEM,)), self.pedido("e2", profs=("999",)), self.pedido("e3")]
+        self.assertEqual([l["espera_id"] for l in mcp.vagas_da_espera()], ["e3"])
+
+    def test_periodo_que_passou_fica_sem_vaga_e_sem_consultar_a_agenda(self):
+        self.espera = [self.pedido(periodos=[{"fromDate": "2026-12-01", "toDate": "2026-12-05"}])]
+        self.assertEqual(self.vagas(), [])
+        self.f.list_appointments.assert_not_called()
+
+    def test_a_ordem_e_a_de_chegada(self):
+        self.espera = [self.pedido("e2", criada="2026-12-21T10:00:00Z"), self.pedido("e1")]
+        self.assertEqual([l["espera_id"] for l in mcp.vagas_da_espera()], ["e1", "e2"])
+
+    def test_marcar_dentro_do_periodo_tira_da_lista(self):
+        self.agendar(self.DIA, "14:00")
+        self.f.remove_from_waitlist.assert_called_once_with("e1")
+
+    def test_marcar_outro_dia_ou_servico_mantem_na_lista(self):
+        self.agendar("2026-12-24", "14:00")
+        self.agendar(self.DIA, "14:00", servicos=(TRAT,))
+        self.f.remove_from_waitlist.assert_not_called()
+
+    def test_falha_na_lista_nao_desfaz_o_agendamento(self):
+        self.f.list_waitlist.side_effect = RuntimeError("fora")
+        self.assertIn("confirmado", self.agendar(self.DIA, "14:00")[0])
+
+
+class ComandaUnica(unittest.TestCase):
+    """O que vai para a Fresha: todos os serviços no mesmo agendamento."""
+
+    INFO = {CORTE: {"durationSeconds": 5400, "price": "250.00"}, TRAT: {"durationSeconds": 4500, "price": "200.00"}}
+
+    def setUp(self):
+        p = mock.patch.object(client, "pricing_level_info", side_effect=lambda pid: self.INFO[str(pid)])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def lido(self, *itens):
+        return {"data": {"appointment": {
+            "id": "7", "version": 3, "purchaseOrderId": 88, "primaryBookingId": "b0", "customerId": ANA,
+            "startWallClock": f"2026-12-23T{itens[0][1]}:00[America/Campo_Grande]",
+            "bookings": [{
+                "id": f"b{i}", "servicePricingLevelId": pid, "startWallClock": f"2026-12-23T{h}:00[America/Campo_Grande]",
+                "employees": [{"id": SHIRLEY, "isRequested": False, "genderRequested": None}], "resources": [],
+                "bookingTimeSegments": [], "bookingServiceAddOns": [],
+            } for i, (pid, h) in enumerate(itens)],
+        }}}
+
+    def enviar(self, fn, *itens):
+        """Roda `fn` com a comanda lida e devolve os serviços enviados à Fresha."""
+        ok = {"data": {"AppointmentsManager_updateAppointmentByEmployee": {
+            "result": {"__typename": "AppointmentsManager_UpdateAppointmentByEmployeeSuccess"}}}}
+        with mock.patch.object(_gestao, "get_appointment", return_value=self.lido(*itens)), mock.patch.object(
+            _gestao, "_graphql_request", return_value=ok
+        ) as envio:
+            fn()
+        return envio.call_args.kwargs["variables"]["input"]["appointment"]["bookings"]
+
+    def resumo(self, bookings):
+        return [
+            (b.get("bookingId"), b["servicePricingLevel"]["id"], b["servicePricingLevel"]["catalogPrice"],
+             b["startDateAndTime"]["wallClockTime"], b["timeSegments"][0]["durationInSeconds"])
+            for b in bookings
+        ]
+
+    def test_cria_um_agendamento_com_os_dois(self):
+        resposta = {"AppointmentsManager_createAppointmentByEmployee": {"appointment": {"id": "7"}, "primaryBookingId": "b0"}}
+        with mock.patch.object(_leitura, "_graphql", return_value=resposta) as envio:
+            r = client.book_appointment(ANA, [CORTE, TRAT], SHIRLEY, "2026-12-23", "14:00")
+        self.assertEqual(r["appointmentId"], "7")
+        envio.assert_called_once()
+        self.assertEqual(self.resumo(envio.call_args.args[2]["input"]["appointment"]["bookings"]), [
+            (None, CORTE, "250", "14:00:00", 5400), (None, TRAT, "200", "14:00:00", 4500),
+        ])
+
+    def test_remarca_todos(self):
+        b = self.enviar(lambda: client.reschedule("7", "2026-12-24", "16:00"), (CORTE, "14:00"), (TRAT, "14:00"))
+        self.assertEqual([x[:4] for x in self.resumo(b)], [("b0", CORTE, "250", "16:00:00"), ("b1", TRAT, "200", "16:00:00")])
+
+    def test_acrescenta_sem_mexer_no_que_ja_estava(self):
+        b = self.enviar(lambda: client.add_services("7", [CORTE]), (TRAT, "14:00"))
+        self.assertEqual([x[:4] for x in self.resumo(b)], [("b0", TRAT, "200", "14:00:00"), (None, CORTE, "250", "14:00:00")])
+        self.assertEqual({x["startDateAndTime"]["date"] for x in b}, {"2026-12-23"})
+
+    def test_servicos_em_horarios_diferentes_nao_sao_juntados(self):
+        for fn in (lambda: client.reschedule("7", "2026-12-24", "16:00"), lambda: client.add_services("7", [CORTE])):
+            with self.assertRaises(ValueError):
+                self.enviar(fn, (CORTE, "14:00"), (TRAT, "15:30"))
 
 
 if __name__ == "__main__":

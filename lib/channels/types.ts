@@ -806,6 +806,17 @@ export interface ChannelAdapter {
    */
   listLabelChats?(input: ChannelTenantScope & { sessionRef: string; labelId: string }): Promise<string[]>;
 
+  /** Cria uma etiqueta no aplicativo e devolve o id. `color` é o índice de cor do WhatsApp. */
+  createLabel?(input: ChannelTenantScope & { sessionRef: string; name: string; color: number }): Promise<string>;
+
+  /** Os ids das etiquetas de uma conversa. Lança quando não consegue ler: vazio quer dizer "sem etiqueta". */
+  listChatLabels?(input: ChannelTenantScope & { sessionRef: string; chatId: string }): Promise<string[]>;
+
+  /** Troca a lista INTEIRA de etiquetas da conversa. */
+  setChatLabels?(
+    input: ChannelTenantScope & { sessionRef: string; chatId: string; labelIds: readonly string[] },
+  ): Promise<void>;
+
   /** Grupos do número. Ausente = o canal não lista grupos. */
   listGroups?(input: { sessionRef: string }): Promise<ChannelGroup[]>;
 

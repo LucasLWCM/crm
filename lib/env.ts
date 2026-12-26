@@ -749,6 +749,12 @@ const schema = z.object({
   FRESHA_SYNC_ORG_ID: z.string().optional().default(""),
   /** `ligado` = o cron `confirmacao-de-horario` escreve para as clientes e cancela por silêncio. */
   LEMBRETE_DE_HORARIO: z.string().optional().default(""),
+  /** `ligado` põe a etiqueta "Atendente" no WhatsApp Business de quem espera a equipe. */
+  ETIQUETA_DE_ESPERA: z.string().optional().default(""),
+  /** `ligado` oferece à lista de espera da Fresha, pelo WhatsApp, o horário que vagar. */
+  AVISO_DE_VAGA: z.string().optional().default(""),
+  /** WhatsApp (+55…) de quem responde os orçamentos de mechas. Vazio desliga o cron `orcamento-de-mechas`. */
+  ORCAMENTO_DE_MECHAS_PARA: z.string().optional().default(""),
   LEMBRETE_NA_VESPERA: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional().default(""),
 });
 

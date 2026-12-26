@@ -446,161 +446,87 @@ def cancel_appointment(
     )
 
 
-def reschedule_appointment(
-    appointment_id: str,
+def update_appointment(
+    appt: dict,
     new_date: str,
     new_time_hours: int,
     new_time_minutes: int,
-    catalog_price: str,
+    catalog_prices: dict[str, str],
+    novos: Optional[list[dict]] = None,
     timezone: str = TIMEZONE,
     notify_customer: bool = False,
     appointment_protection_action: str = "NO_CHANGES",
 ) -> dict:
     """
-    Reschedule an existing appointment to a new date/time.
+    Regrava o agendamento: todos os serviços dele passam para o dia e a hora dados, e `novos`
+    (de `_leitura.booking_input`) entram na mesma comanda.
 
-    This function automatically fetches the appointment's current data
-    (booking ID, employee, service pricing level, etc.) then executes
-    the two-step reschedule flow:
-      1. First attempt — server checks if notification preference is needed.
-      2. If AdditionalUserInputRequired is returned, repeat with
-         shouldNotifyCustomer set.
+    `appt` é o `data.appointment` de `get_appointment`; `catalog_prices`, o preço por nível de preço.
+    A lista enviada substitui a que existe: serviço que faltar nela sai do agendamento.
 
-    Args:
-        appointment_id:                 Fresha appointment ID.
-        new_date:                       New date as "YYYY-MM-DD".
-        new_time_hours:                 New start hour (0–23).
-        new_time_minutes:               New start minute (0–59).
-        catalog_price:                  Service's catalog price as a string (e.g. "220").
-                                        This should match the service's current price.
-        timezone:                       IANA timezone string for the location
-                                        (e.g. "America/Campo_Grande").
-        notify_customer:                Whether to send reschedule notification.
-        appointment_protection_action:  Appointment protection handling.
-                                        Use "NO_CHANGES" unless dealing with deposits.
-
-    Returns:
-        GraphQL response dict. On success:
-        data["AppointmentsManager_updateAppointmentByEmployee"]["result"]
-        ["__typename"] == "AppointmentsManager_UpdateAppointmentByEmployeeSuccess"
-
-    Raises:
-        RuntimeError: If the reschedule fails or returns an unexpected response.
-
-    Example:
-        result = reschedule_appointment(
-            appointment_id="1355514638",
-            new_date="2026-11-24",
-            new_time_hours=18,
-            new_time_minutes=10,
-            catalog_price="220",
-            timezone="America/Campo_Grande",
-            notify_customer=False,
-        )
+    Duas etapas: a Fresha pode pedir de volta se a cliente deve ser avisada.
     """
-    # Step 0: Fetch current appointment data
-    appt_resp = get_appointment(appointment_id)
-    appt = appt_resp["data"]["appointment"]
-
-    booking = appt["bookings"][0]  # assumes single-service appointment
-
-    booking_id = booking["id"]
-    primary_booking_id = appt["primaryBookingId"]
-    customer_id = appt["customerId"]
-    client_purchase_order_id = str(appt["purchaseOrderId"])
-    version = appt["version"]
-    service_pricing_level_id = booking["servicePricingLevelId"]
-
-    # Employees
-    emp_list = [
-        {"id": str(e["id"]), "requested": e["isRequested"]}
-        for e in booking["employees"]
-    ]
-    gender_requested = (
-        booking["employees"][0]["genderRequested"]
-        if booking["employees"]
-        else "NO_PREFERENCE"
-    )
-    if not gender_requested:
-        gender_requested = "NO_PREFERENCE"
-
-    # Resources
-    resources = [{"id": str(r["id"])} for r in booking.get("resources", [])]
-
-    # Time segments — keep only SERVICING type
-    time_segments = []
-    for seg in booking.get("bookingTimeSegments", []):
-        duration_type = seg.get("durationType", "SERVICING")
-        time_segments.append({
-            "durationInSeconds": seg["durationInSeconds"],
-            "isMainServicingTime": seg["isMainServicingTime"],
-            "sortingId": seg["sortingId"],
-            "type": duration_type if duration_type else "SERVICING",
-        })
-    if not time_segments:
-        # Fallback: 90-minute service
-        time_segments = [
-            {"durationInSeconds": 5400, "isMainServicingTime": True, "sortingId": 0, "type": "SERVICING"}
-        ]
-
-    # Service add-ons
-    booked_add_ons = []
-    for ao in booking.get("bookingServiceAddOns", []):
-        booked_add_ons.append({
-            "serviceAddOnId": str(ao["serviceAddOnId"]),
-            "durationInSeconds": ao["durationInSeconds"],
-            "quantity": ao["quantity"],
-        })
-
-    # Build the reschedule input (without additionalUserInput for step 1)
     wall_clock = f"{new_time_hours:02d}:{new_time_minutes:02d}:00"
+
+    def _existente(booking: dict) -> dict:
+        employees = booking["employees"]
+        level = str(booking["servicePricingLevelId"])
+        return {
+            "bookedServiceAddOns": [
+                {
+                    "serviceAddOnId": str(ao["serviceAddOnId"]),
+                    "durationInSeconds": ao["durationInSeconds"],
+                    "quantity": ao["quantity"],
+                }
+                for ao in booking.get("bookingServiceAddOns") or []
+            ],
+            "bookingId": str(booking["id"]),
+            "employeeGenderRequested": (employees[0]["genderRequested"] if employees else None) or "NO_PREFERENCE",
+            "employees": [{"id": str(e["id"]), "requested": e["isRequested"]} for e in employees],
+            "orderItemRef": _nanoid(21),
+            "resources": [{"id": str(r["id"])} for r in booking.get("resources") or []],
+            "servicePricingLevel": {"catalogPrice": catalog_prices[level], "id": level, "priceType": "FIXED"},
+            "startDateAndTime": {
+                "date": new_date,
+                "timeOfDay": {"hours": new_time_hours, "minutes": new_time_minutes, "seconds": 0},
+                "timezone": timezone,
+                "wallClockTime": wall_clock,
+            },
+            "timeSegments": [
+                {
+                    "durationInSeconds": seg["durationInSeconds"],
+                    "isMainServicingTime": seg["isMainServicingTime"],
+                    "sortingId": seg["sortingId"],
+                    "type": seg.get("durationType") or "SERVICING",
+                }
+                for seg in booking.get("bookingTimeSegments") or []
+            ]
+            # Sem duração na leitura: 90 minutos.
+            or [{"durationInSeconds": 5400, "isMainServicingTime": True, "sortingId": 0, "type": "SERVICING"}],
+        }
+
+    bookings = [_existente(b) for b in appt["bookings"]] + list(novos or [])
     idempotency_key = _nanoid(21)
-    order_item_ref = _nanoid(21)
 
     def _build_input(additional_user_input: Optional[dict] = None) -> dict:
         inp: dict = {}
         if additional_user_input is not None:
             inp["additionalUserInput"] = additional_user_input
         inp["appointment"] = {
-            "bookings": [
-                {
-                    "bookedServiceAddOns": booked_add_ons,
-                    "bookingId": str(booking_id),
-                    "employeeGenderRequested": gender_requested,
-                    "employees": emp_list,
-                    "orderItemRef": order_item_ref,
-                    "resources": resources,
-                    "servicePricingLevel": {
-                        "catalogPrice": str(catalog_price),
-                        "id": str(service_pricing_level_id),
-                        "priceType": "FIXED",
-                    },
-                    "startDateAndTime": {
-                        "date": new_date,
-                        "timeOfDay": {
-                            "hours": new_time_hours,
-                            "minutes": new_time_minutes,
-                            "seconds": 0,
-                        },
-                        "timezone": timezone,
-                        "wallClockTime": wall_clock,
-                    },
-                    "timeSegments": time_segments,
-                }
-            ],
-            "clientPurchaseOrderId": client_purchase_order_id,
-            "customerId": str(customer_id),
+            "bookings": bookings,
+            "clientPurchaseOrderId": str(appt["purchaseOrderId"]),
+            "customerId": str(appt["customerId"]),
             "previouslySelectedPriceModifiers": [],
             "priceModifiers": [],
-            "version": version,
+            "version": appt["version"],
         }
-        inp["appointmentId"] = str(appointment_id)
+        inp["appointmentId"] = str(appt["id"])
         inp["appointmentProtection"] = {
             "appointmentProtectionAction": appointment_protection_action
         }
         inp["metadata"] = {
             "idempotencyKey": idempotency_key,
-            "primaryBookingId": str(primary_booking_id),
+            "primaryBookingId": str(appt["primaryBookingId"]),
         }
         return inp
 
@@ -628,6 +554,6 @@ def reschedule_appointment(
         )
         return step2_result
 
-    raise RuntimeError(f"Unexpected reschedule response type: {type_name}\nFull response: {result}")
+    raise RuntimeError(f"Unexpected update response type: {type_name}\nFull response: {result}")
 
 

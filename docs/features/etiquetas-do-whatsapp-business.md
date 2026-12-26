@@ -39,7 +39,7 @@ O que este caminho faz e não faz:
 - **Não cria contato**: conversa que ainda não é ficha no CRM é contada como
   "sem contato" no resumo e não vira cadastro. Traga esses contatos antes pelo
   caminho 2 ou por "Sincronizar agenda".
-- **Não altera o WhatsApp**: nada é escrito no aplicativo, nenhuma etiqueta é
+- **Não altera o WhatsApp**: esta importação não escreve nada no aplicativo, nenhuma etiqueta é
   criada ou removida lá. É uma leitura de mão única.
 - Ignora as **listas embutidas** do aplicativo (Não lidas, Grupos, Favoritos,
   Leads): elas moram no mesmo lugar que as etiquetas, mas não são etiqueta de
@@ -104,3 +104,17 @@ aplicativo — e é por isso que a importação é só de leitura.
   as novas no fim da lista.
 - Em **Campanhas › Nova**, escolha "Com alguma destas etiquetas" e a etiqueta
   trazida: a prévia deve mostrar o mesmo público.
+
+## Etiqueta de espera (escreve no WhatsApp)
+
+Com `ETIQUETA_DE_ESPERA=ligado`, a conversa que a assistente passa para a equipe recebe a etiqueta
+**Atendente** no aplicativo. As outras etiquetas da conversa não são tocadas.
+
+- **Tirar a etiqueta no celular** devolve a conversa ao automático, em até dois ou três minutos.
+- **"Devolver ao automático" no CRM** tira a etiqueta sozinho.
+- O WhatsApp só é consultado enquanto houver conversa esperando.
+- WhatsApp desconectado, etiqueta apagada do aparelho ou etiqueta que nunca chegou a aparecer não
+  devolvem ninguém.
+
+Exige o acervo do WAHA ligado na sessão. Numa sessão já pareada, use `infra/etiquetas/ligar.mjs`: ligar o
+acervo sem ele deixa a lista de etiquetas vazia, e a primeira criada tomaria o lugar de uma do celular.

@@ -3,7 +3,7 @@
  * trava anti-SSRF do servidor MCP externo recusa endereço interno, e deve continuar recusando.
  *
  * Esta é a única exceção, e é por endereço EXATO: quem cadastra só consegue apontar para a agenda,
- * nunca para o Redis, o WAHA ou outra porta. O destino real vem do ambiente
+ * nunca para o Redis, o serviço do WhatsApp ou outra porta. O destino real vem do ambiente
  * (`FRESHA_API_BASE_URL`), e não do banco. Por isso o mesmo cadastro serve no computador
  * (127.0.0.1:8000) e no servidor (fresha-api:8000), que usam o mesmo Supabase.
  */

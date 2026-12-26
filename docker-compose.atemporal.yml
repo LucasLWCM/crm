@@ -1,9 +1,9 @@
-# Servidor do Atemporal Salon. Usar sempre junto com o docker-compose.prod.yml:
-#   docker compose -f docker-compose.prod.yml -f docker-compose.atemporal.yml --env-file .env up -d
+# Servidor do Atemporal Salon. São sempre os TRÊS arquivos (o COMPOSE_FILE do .env já os lista):
+#   docker compose -f docker-compose.prod.yml -f docker-compose.single-server.yml -f docker-compose.atemporal.yml --env-file .env up -d
+# Sem o do meio, o app não alcança o banco, que desde 25/12/2026 mora neste servidor (infra/banco-no-servidor).
 #
-# O pooler do Supabase (session mode, a única saída por IPv4) aceita 15 conexões ao todo.
-# O padrão do pg é 10 por pool, e app + robô passariam disso. No robô, a fila anda com
-# menos turnos que conexões: o envio segura uma conexão e pede outra.
+# Poucas conexões por processo: a máquina é pequena. No robô, a fila anda com menos turnos que
+# conexões: o envio segura uma conexão e pede outra.
 services:
   app:
     environment:
@@ -12,6 +12,11 @@ services:
       # Lembrete e cancelamento por silêncio. Para parar tudo na hora: troque por "" e suba o app de novo.
       LEMBRETE_DE_HORARIO: "ligado"
       LEMBRETE_NA_VESPERA: ${LEMBRETE_NA_VESPERA:-}
+      # Etiqueta "Atendente" no WhatsApp e aviso de vaga à lista de espera. "" desliga cada um.
+      ETIQUETA_DE_ESPERA: "ligado"
+      AVISO_DE_VAGA: ${AVISO_DE_VAGA:-ligado}
+      # Quem passa os orçamentos de mechas. O número fica só no .env do servidor.
+      ORCAMENTO_DE_MECHAS_PARA: ${ORCAMENTO_DE_MECHAS_PARA:-}
     # Só pela própria máquina: serve ao túnel SSH, nunca à internet.
     ports: ["127.0.0.1:3000:3000"]
   fresha-api:
@@ -25,7 +30,7 @@ services:
       MAX_SENDS_PER_TURN: "8"
       # O teto por conversa conta cada mensagem: com 20 por hora (o padrão), um agendamento longo a calaria.
       TETO_DE_RESPOSTAS_POR_CONVERSA: "60"
-  # Rotinas menos frequentes: o Supabase é da menor máquina e trava com a lista padrão.
+  # Rotinas menos frequentes que a lista padrão: o servidor é pequeno.
   scheduler:
     volumes:
       - ./docker/scheduler/entrypoint.atemporal.sh:/usr/local/bin/entrypoint.sh:ro

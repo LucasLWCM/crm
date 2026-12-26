@@ -950,6 +950,45 @@ export class WahaClient {
     return conversas;
   }
 
+  /** Os ids das etiquetas de UMA conversa (`GET /api/{sessão}/labels/chats/{chatId}`). */
+  async etiquetasDaConversa(session: string, chatId: string): Promise<string[]> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/labels/chats/${encodeURIComponent(chatId)}`,
+      { headers: { "X-Api-Key": this.apiKey } },
+    );
+    if (!res.ok) throw new Error(`waha_labels_${res.status}`);
+    const bruto = (await res.json().catch(() => null)) as unknown;
+    // Lista vazia quer dizer "sem etiqueta": formato estranho não pode virar isso.
+    if (!Array.isArray(bruto)) throw new Error("waha_labels_invalido");
+    return bruto.map((e) => String((e as { id?: unknown } | null)?.id ?? "")).filter(Boolean);
+  }
+
+  /** O WAHA troca a lista INTEIRA: quem chama manda as que já existiam junto. */
+  async definirEtiquetasDaConversa(session: string, chatId: string, ids: readonly string[]): Promise<void> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/labels/chats/${encodeURIComponent(chatId)}`,
+      {
+        method: "PUT",
+        headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ labels: ids.map((id) => ({ id })) }),
+      },
+    );
+    if (!res.ok) throw new Error(`waha_labels_${res.status}`);
+  }
+
+  /** Cria a etiqueta no aplicativo e devolve o id. `cor` é o índice do WhatsApp (0 a 19). */
+  async criarEtiqueta(session: string, nome: string, cor: number): Promise<string> {
+    const res = await this.fetchComTeto(`${this.baseUrl}/api/${encodeURIComponent(session)}/labels`, {
+      method: "POST",
+      headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: nome, color: cor }),
+    });
+    if (!res.ok) throw new Error(`waha_labels_${res.status}`);
+    const id = ((await res.json().catch(() => null)) as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" && typeof id !== "number") throw new Error("waha_labels_invalido");
+    return String(id);
+  }
+
   /**
    * Mensagens de uma conversa, SEM mídia, do mais antigo para o mais novo.
    * Medido no 2026.7.2: o servidor ordena por `sortBy`/`sortOrder` e já filtra

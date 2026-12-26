@@ -429,6 +429,24 @@ export const wahaAdapter: ChannelAdapter = {
     return client.conversasDaEtiqueta(input.sessionRef, input.labelId);
   },
 
+  async createLabel(input: { sessionRef: string; name: string; color: number }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.criarEtiqueta(input.sessionRef, input.name, input.color);
+  },
+
+  async listChatLabels(input: { sessionRef: string; chatId: string }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.etiquetasDaConversa(input.sessionRef, input.chatId);
+  },
+
+  async setChatLabels(input: { sessionRef: string; chatId: string; labelIds: readonly string[] }) {
+    const client = getWahaClient();
+    if (!client) throw new Error("waha_not_configured");
+    return client.definirEtiquetasDaConversa(input.sessionRef, input.chatId, input.labelIds);
+  },
+
   async setGroupIntake(input: { sessionRef: string; receive: boolean }) {
     const client = getWahaClient();
     if (!client) return false;

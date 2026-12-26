@@ -1,0 +1,42 @@
+{
+	admin off
+	auto_https off
+}
+
+(superficies) {
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle {
+		respond 404
+	}
+}
+
+:8000 {
+	# Abertas como na nuvem: chegam por link de e-mail, sem chave.
+	@auth_aberta path /auth/v1/verify /auth/v1/callback /auth/v1/authorize
+	@com_chave header apikey {$ANON_KEY}
+	@com_servico header apikey {$SERVICE_ROLE_KEY}
+
+	route {
+		handle_path /storage/v1/* {
+			reverse_proxy storage:5000 {
+				header_up X-Forwarded-Prefix /storage/v1
+			}
+		}
+		handle @auth_aberta {
+			uri strip_prefix /auth/v1
+			reverse_proxy auth:9999
+		}
+		handle @com_chave {
+			import superficies
+		}
+		handle @com_servico {
+			import superficies
+		}
+		respond "sem chave" 401
+	}
+}

@@ -646,6 +646,10 @@ export const AUDIT_ACTIONS = [
   "lead.stage_synced_from_fresha",
   // Lembrete, aviso e cancelamento de horário por silêncio: uma linha por rodada com efeito, só contagens.
   "agenda.confirmacao_de_horario_run",
+  // O cron de `api/v1/cron/etiqueta-de-espera` e o de `api/v1/cron/vaga-da-espera`.
+  "escalacao.etiqueta_de_espera_run",
+  "agenda.vaga_da_espera_run",
+  "agenda.orcamento_de_mechas_run",
   "conversation.note_added",
   "conversation.note_deleted",
   // Rascunho sugerido por integração (issue #1611): quem criou o texto que a

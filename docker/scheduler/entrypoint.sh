@@ -133,6 +133,9 @@ CRONS="
 */5 * * * *|120|api/v1/cron/fresha-funil
 # Confirmação de presença: por minuto, porque o intervalo entre mensagens é de 30 s a 2 min.
 * * * * *|60|api/v1/cron/confirmacao-de-horario
+* * * * *|60|api/v1/cron/etiqueta-de-espera
+*/5 * * * *|60|api/v1/cron/vaga-da-espera
+*/2 * * * *|60|api/v1/cron/orcamento-de-mechas
 40 4 * * *|120|api/v1/cron/data-retention
 20 5 * * *|120|api/v1/cron/media-retention
 "

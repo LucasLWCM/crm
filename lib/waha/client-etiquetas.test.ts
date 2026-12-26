@@ -73,3 +73,28 @@ describe("WahaClient — etiquetas do WhatsApp Business", () => {
     await expect(cliente.conversasDaEtiqueta("loja", "6")).rejects.toThrow("waha_etiqueta_422");
   });
 });
+
+describe("WahaClient — escrita de etiqueta", () => {
+  it("lê as etiquetas de uma conversa pelo id", async () => {
+    const chamadas = provedorQueResponde([{ id: "10", name: "Maju" }, { id: 77, name: "Atendente" }]);
+    const ids = await new WahaClient("http://waha.local", "chave").etiquetasDaConversa("loja", "111@lid");
+    expect(chamadas[0]!.url).toBe("http://waha.local/api/loja/labels/chats/111%40lid");
+    expect(ids).toEqual(["10", "77"]);
+  });
+
+  it("resposta que não é lista LANÇA — vazio fingiria que a equipe tirou a etiqueta", async () => {
+    provedorQueResponde({ erro: "x" });
+    await expect(new WahaClient("http://waha.local", "chave").etiquetasDaConversa("loja", "111@lid")).rejects.toThrow("waha_labels_invalido");
+  });
+
+  it("grava a lista inteira e cria a etiqueta com nome e cor", async () => {
+    const chamadas = provedorQueResponde({ id: "78", name: "Atendente" });
+    const cliente = new WahaClient("http://waha.local", "chave");
+    await cliente.definirEtiquetasDaConversa("loja", "111@lid", ["10", "77"]);
+    expect(chamadas[0]!.init.method).toBe("PUT");
+    expect(JSON.parse(String(chamadas[0]!.init.body))).toEqual({ labels: [{ id: "10" }, { id: "77" }] });
+    expect(await cliente.criarEtiqueta("loja", "Atendente", 3)).toBe("78");
+    expect(chamadas[1]!.url).toBe("http://waha.local/api/loja/labels");
+    expect(JSON.parse(String(chamadas[1]!.init.body))).toEqual({ name: "Atendente", color: 3 });
+  });
+});

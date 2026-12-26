@@ -719,32 +719,39 @@ mutation createAppointmentByEmployee($input: AppointmentsManager_CreateAppointme
 """
 
 
-def create_appointment(
-    customer_id: str,
+def booking_input(
     service_pricing_level_id: str,
+    catalog_price: str,
+    duration_seconds: int,
     employee_id: str,
     appt_date: str,
     hour: int,
     minute: int,
-    duration_seconds: int,
-    catalog_price: str,
-    location_id: str = LOCATION_ID,
     timezone: str = TIMEZONE,
 ) -> dict:
-    """
-    Create a new appointment.
+    """Um serviço novo dentro de um agendamento, no formato que a Fresha recebe."""
+    return {
+        "bookedServiceAddOns": [],
+        "employees": [{"id": employee_id, "requested": False}],
+        "orderItemRef": _rand_key(21),
+        "resources": [],
+        "servicePricingLevel": {"catalogPrice": catalog_price, "id": service_pricing_level_id},
+        "startDateAndTime": {
+            "date": appt_date,
+            "timeOfDay": {"hours": hour, "minutes": minute, "seconds": 0},
+            "timezone": timezone,
+            "wallClockTime": f"{hour:02d}:{minute:02d}:00",
+        },
+        "timeSegments": [
+            {"durationInSeconds": duration_seconds, "isMainServicingTime": True, "sortingId": 0, "type": "SERVICING"}
+        ],
+    }
 
-    Args:
-        customer_id:              Fresha customer ID (from search_clients / create_client).
-        service_pricing_level_id: Pricing level ID of the chosen service.
-        employee_id:              Staff member ID.
-        appt_date:                Appointment date, e.g. ``"2026-11-24"``.
-        hour:                     Start hour (0-23).
-        minute:                   Start minute (0-59).
-        duration_seconds:         Service duration in seconds.
-        catalog_price:            List price as string, e.g. ``"220"``.
-        location_id:              Fresha location ID.
-        timezone:                 IANA timezone string.
+
+def create_appointment(customer_id: str, bookings: list[dict], location_id: str = LOCATION_ID) -> dict:
+    """
+    Cria UM agendamento com todos os serviços de `bookings` (de `booking_input`): é o que os põe na
+    mesma comanda, com uma baixa só no checkout.
 
     Returns:
         Dict: appointmentId, bookingId, warnings (list of str)
@@ -752,36 +759,7 @@ def create_appointment(
     variables: dict = {
         "input": {
             "appointment": {
-                "bookings": [
-                    {
-                        "bookedServiceAddOns": [],
-                        "employees": [{"id": employee_id, "requested": False}],
-                        "orderItemRef": _rand_key(21),
-                        "resources": [],
-                        "servicePricingLevel": {
-                            "catalogPrice": catalog_price,
-                            "id":           service_pricing_level_id,
-                        },
-                        "startDateAndTime": {
-                            "date":      appt_date,
-                            "timeOfDay": {
-                                "hours":   hour,
-                                "minutes": minute,
-                                "seconds": 0,
-                            },
-                            "timezone":      timezone,
-                            "wallClockTime": f"{hour:02d}:{minute:02d}:00",
-                        },
-                        "timeSegments": [
-                            {
-                                "durationInSeconds": duration_seconds,
-                                "isMainServicingTime": True,
-                                "sortingId":           0,
-                                "type":                "SERVICING",
-                            }
-                        ],
-                    }
-                ],
+                "bookings": bookings,
                 "customerId": customer_id,
                 "locationId": location_id,
                 "priceModifiers": [],
