@@ -55,6 +55,8 @@ def _dona(ev: dict) -> str:
 
 
 def _eh_almoco(ev: dict) -> bool:
+    if ev.get("title") == "Fechado pela gerente":
+        return False
     ini, fim = _dt(ev["start"]), _dt(ev["end"])
     return "almo" in (ev.get("title") or "").lower() or (
         ini.hour in (12, 13) and fim - ini <= timedelta(hours=1)

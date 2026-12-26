@@ -37,6 +37,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { horasDaEquipe } from "@/lib/fresha/horas-da-equipe";
+import { horasDaGerencia } from "@/lib/fresha/ordens-do-gerente-portas";
 import { numeroDaConversa } from "@/lib/fresha/numero-do-salao";
 import { logger } from "@/lib/logger";
 import { CABECALHO_AGENDA, CABECALHO_HORAS_DA_EQUIPE, ehAgendaDoSalao } from "./agenda-do-salao";
@@ -216,7 +217,12 @@ export async function carregarServidorMcpExterno(
     : undefined;
   if (cabecalhos === null) return null;
   if (cabecalhos && opcoes?.conversaDoTurno && ehAgendaDoSalao(endpoint)) {
-    const horas = await horasDaEquipe(supabase, organizationId, opcoes.conversaDoTurno);
+    const horas = [
+      ...new Set([
+        ...(await horasDaEquipe(supabase, organizationId, opcoes.conversaDoTurno)),
+        ...(await horasDaGerencia(supabase as never, organizationId, opcoes.conversaDoTurno)),
+      ]),
+    ];
     if (horas.length > 0) cabecalhos[CABECALHO_HORAS_DA_EQUIPE] = horas.join(",");
     try {
       if ((await numeroDaConversa(supabase as never, organizationId, opcoes.conversaDoTurno)) === "salao") {

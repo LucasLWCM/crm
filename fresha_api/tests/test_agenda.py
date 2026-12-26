@@ -1385,5 +1385,59 @@ class ComandaUnica(unittest.TestCase):
                 self.enviar(fn, (CORTE, "14:00"), (TRAT, "15:30"))
 
 
+class OrdensDoGerente(Base):
+    """O período que a gerente mandou fechar não é oferecido, e o encaixe dela é conferido na agenda."""
+
+    def livres(self, dia="2026-12-23"):
+        d = date.fromisoformat(dia)
+        r = mcp.agenda.horarios_do_dia(d, [("Corte de cabelo", 90)], mcp._agenda_de(SHIRLEY, d, d), AGORA)
+        return r["manha"], r["tarde"]
+
+    def test_fechar_tira_so_o_periodo_e_so_da_shirley(self):
+        mcp.fechar_agenda("2026-12-23", "12:00", "23:59")
+        manha, tarde = self.livres()
+        self.assertTrue(manha)
+        self.assertEqual(tarde, [])
+        self.assertTrue(self.livres("2026-12-24")[1])
+        d = date(2026, 12, 23)
+        self.assertEqual(mcp._agenda_de(mcp.MAJU_ID, d, d), [])
+
+    def test_fechar_de_novo_nao_repete_e_reabrir_devolve(self):
+        for _ in range(2):
+            mcp.fechar_agenda("2026-12-23", "12:00", "23:59")
+        self.assertEqual(mcp.reabrir_agenda("2026-12-23"), 1)
+        self.assertEqual(mcp.reabrir_agenda("2026-12-23"), 0)
+        self.assertTrue(self.livres()[1])
+
+    def test_periodo_curto_no_almoco_tambem_fecha(self):
+        mcp.fechar_agenda("2026-12-23", "13:00", "14:00")
+        self.assertNotIn("13:30", self.livres()[1])
+        self.assertFalse(mcp.agenda.salao_aberto(datetime(2026, 12, 23, 13, 15), mcp._agenda_de(SHIRLEY, date(2026, 12, 23), date(2026, 12, 23))))
+
+    def cabe(self, hora, dia="2026-12-23"):
+        self.f.get_appointment.return_value = {"start": "2026-12-23T16:00:00"}
+        return mcp.recusa_do_encaixe("A1", dia, hora)
+
+    def test_encaixe(self):
+        self.eventos = [
+            ag("2026-12-23T16:00", "2026-12-23T17:30", cliente=ANA, aid="A1"),
+            ag("2026-12-23T10:00", "2026-12-23T11:30", cliente=BIA, aid="B1"),
+            bloqueio("2026-12-23T14:00", "2026-12-23T15:00"),
+        ]
+        self.assertIsNone(self.cabe("15:00"))
+        self.assertIsNone(self.cabe("15:10"))  # fora da grade: a gerente pode
+        self.assertIsNone(self.cabe("16:10"))  # o próprio horário dela não a impede
+        self.assertIn("ocupado", self.cabe("10:00"))
+        self.assertIn("bloqueado", self.cabe("14:00"))
+        self.assertIn("passou", self.cabe("11:00", "2026-12-22"))
+
+    def test_encaixe_de_servicos_em_horas_diferentes_fica_com_a_equipe(self):
+        self.eventos = [
+            ag("2026-12-23T16:00", "2026-12-23T17:30", cliente=ANA, aid="A1"),
+            ag("2026-12-23T17:30", "2026-12-23T18:30", "Tratamento", cliente=ANA, aid="A1"),
+        ]
+        self.assertIn("horários diferentes", self.cabe("15:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

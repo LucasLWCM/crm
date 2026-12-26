@@ -4,6 +4,7 @@ const listar = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => [{ name: "fres
 vi.mock("./chamada", async (original) => ({ ...(await original<object>()), listarFerramentasDoServidor: listar }));
 vi.mock("./segredo", () => ({ abrirChaveMcpExterno: () => "chave" }));
 vi.mock("@/lib/fresha/horas-da-equipe", () => ({ horasDaEquipe: vi.fn(async () => ["14:30", "16:00"]) }));
+vi.mock("@/lib/fresha/ordens-do-gerente-portas", () => ({ horasDaGerencia: vi.fn(async () => ["16:00", "17:10"]) }));
 
 import { ENDPOINT_DA_AGENDA } from "./agenda-do-salao";
 import { carregarServidorMcpExterno } from "./carregar";
@@ -19,7 +20,7 @@ function banco(endpoint: string, metadata: unknown = {}, falha = false) {
           error: falha && tabela === "channel_sessions" ? { message: "fora do ar" } : null,
         }),
       };
-      q.select = q.eq = () => q;
+      q.select = q.eq = q.gte = () => q;
       return q;
     },
   } as never;
@@ -30,7 +31,7 @@ describe("horas da equipe no cabeçalho", () => {
   const carregar = (endpoint: string) => carregarServidorMcpExterno(banco(endpoint), "o", { contatoDoTurno: "c", noAtendimento: true, conversaDoTurno: "v" });
 
   it("chegam à agenda do salão", async () => {
-    expect((await carregar(ENDPOINT_DA_AGENDA))?.cabecalhos).toMatchObject({ "X-Deskcomm-Horas-Da-Equipe": "14:30,16:00" });
+    expect((await carregar(ENDPOINT_DA_AGENDA))?.cabecalhos).toMatchObject({ "X-Deskcomm-Horas-Da-Equipe": "14:30,16:00,17:10" });
   });
 
   it("não vão para outro servidor", async () => {

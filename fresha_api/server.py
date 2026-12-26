@@ -16,7 +16,7 @@ from datetime import date, time
 from typing import Literal, Optional
 
 import requests
-from fastapi import Depends, FastAPI, HTTPException, Request, Security
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field, model_validator
@@ -24,7 +24,9 @@ from pydantic import BaseModel, Field, model_validator
 from . import client as fresha
 from .config import SessionExpired
 from .mcp_endpoint import router as mcp_router
-from .mcp_endpoint import a_confirmar, atendidas, testes_de_mechas, vagas_da_espera, visitas
+from .mcp_endpoint import (
+    a_confirmar, atendidas, fechar_agenda, reabrir_agenda, recusa_do_encaixe, testes_de_mechas, vagas_da_espera, visitas,
+)
 
 API_KEY = os.environ.get("API_KEY", "")
 
@@ -100,6 +102,12 @@ class MudancaStatus(BaseModel):
 class Cancelamento(BaseModel):
     motivo_id: Optional[str] = Field(None, description="id de GET /motivos-cancelamento")
     avisar_cliente: bool = True
+
+
+class Fechamento(BaseModel):
+    data: date
+    de: str = Field("00:00", pattern=r"^\d{2}:\d{2}$")
+    ate: str = Field("23:59", pattern=r"^\d{2}:\d{2}$")
 
 
 class PeriodoEspera(BaseModel):
@@ -225,6 +233,24 @@ def mudar_status(agendamento_id: str, s: MudancaStatus):
 @app.post("/agendamentos/{agendamento_id}/cancelar", dependencies=auth, tags=["agendamentos"])
 def cancelar(agendamento_id: str, c: Cancelamento):
     return fresha.cancel(agendamento_id, c.motivo_id, c.avisar_cliente)
+
+
+@app.get("/agendamentos/{agendamento_id}/encaixe", dependencies=auth, tags=["agendamentos"])
+def conferir_encaixe(agendamento_id: str, dia: date, hora: str = Query(pattern=r"^\d{2}:\d{2}$")):
+    """`recusa` nulo = esta cliente da Shirley cabe nesse dia e hora."""
+    return {"recusa": recusa_do_encaixe(agendamento_id, dia.isoformat(), hora)}
+
+
+@app.post("/fechamentos", dependencies=auth, tags=["agendamentos"], status_code=201)
+def fechar_periodo(f: Fechamento):
+    """Para de oferecer esse período da agenda da Shirley. Não bloqueia na Fresha."""
+    fechar_agenda(f.data.isoformat(), f.de, f.ate)
+    return {"fechado": True}
+
+
+@app.delete("/fechamentos", dependencies=auth, tags=["agendamentos"])
+def reabrir_dia(dia: date):
+    return {"reabertos": reabrir_agenda(dia.isoformat())}
 
 
 @app.get("/lista-espera", dependencies=auth, tags=["lista de espera"])

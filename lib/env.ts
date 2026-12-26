@@ -753,7 +753,7 @@ const schema = z.object({
   ETIQUETA_DE_ESPERA: z.string().optional().default(""),
   /** `ligado` oferece à lista de espera da Fresha, pelo WhatsApp, o horário que vagar. */
   AVISO_DE_VAGA: z.string().optional().default(""),
-  /** WhatsApp (+55…) de quem responde os orçamentos de mechas. Vazio desliga o cron `orcamento-de-mechas`. */
+  /** WhatsApp (+55…) da gerência: responde os orçamentos de mechas e manda ordens sobre a agenda da Shirley. Vazio desliga o cron `orcamento-de-mechas`. */
   ORCAMENTO_DE_MECHAS_PARA: z.string().optional().default(""),
   /** `ligado` pergunta às clientes atendidas ontem o que acharam e pede avaliação no Google a quem só elogiou. */
   PESQUISA_DE_SATISFACAO: z.string().optional().default(""),

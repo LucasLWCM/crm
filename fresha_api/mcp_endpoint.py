@@ -624,7 +624,63 @@ def _agenda_de(prof: str, inicio: date, fim: date) -> list[dict]:
     novos = {aid: evs for aid, (_, dela, evs) in _marcados.items() if dela == prof}
     return [e for e in eventos if str(e.get("appointmentId")) not in novos] + [
         ev for evs in novos.values() for ev in evs if inicio.isoformat() <= ev["start"][:10] <= fim.isoformat()
+    ] + [
+        {"type": "BLOCK", "title": "Fechado pela gerente", "start": f"{f['dia']}T{f['de']}:00", "end": f"{f['dia']}T{f['ate']}:00"}
+        for f in _ler_fechamentos()
+        if prof == SHIRLEY_ID and inicio.isoformat() <= f["dia"] <= fim.isoformat()
     ]
+
+
+def _arquivo_de_fechamentos() -> Path:
+    return _arquivo_sem_telefone().with_name("fechamentos.json")
+
+
+def _ler_fechamentos() -> list[dict]:
+    """Arquivo ilegível derruba a leitura da agenda de propósito: ignorá-lo ofereceria o período fechado."""
+    try:
+        return json.loads(_arquivo_de_fechamentos().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def _gravar_fechamentos(todos: list[dict]) -> None:
+    hoje = _agora().date().isoformat()
+    arquivo = _arquivo_de_fechamentos()
+    arquivo.parent.mkdir(exist_ok=True)
+    novo = arquivo.with_suffix(".tmp")
+    novo.write_text(json.dumps([f for f in todos if f["dia"] >= hoje]), encoding="utf-8")
+    novo.replace(arquivo)
+
+
+def fechar_agenda(dia: str, de: str, ate: str) -> None:
+    """Fecha um período da agenda da Shirley para novos horários, sem mexer na Fresha.
+
+    Sem isto, a tarde que a gerente desmarcou voltaria a ser oferecida, inclusive à lista de espera."""
+    novo = {"dia": dia, "de": de, "ate": ate}
+    todos = _ler_fechamentos()
+    if novo not in todos:
+        _gravar_fechamentos([*todos, novo])
+
+
+def reabrir_agenda(dia: str) -> int:
+    """Desfaz os fechamentos do dia. Bloqueio feito na Fresha continua lá."""
+    todos = _ler_fechamentos()
+    ficam = [f for f in todos if f["dia"] != dia]
+    if len(ficam) != len(todos):
+        _gravar_fechamentos(ficam)
+    return len(todos) - len(ficam)
+
+
+def recusa_do_encaixe(agendamento_id: str, dia: str, hora: str) -> Optional[str]:
+    """Motivo para esta cliente da Shirley não caber nesse dia e hora, ou None. Fora do ritmo a gerente pode."""
+    atual = fresha.get_appointment(agendamento_id)["start"][:10]
+    itens = [e for e in fresha.list_appointments(atual, atual, employee_ids=[SHIRLEY_ID]) if str(e.get("appointmentId")) == agendamento_id]
+    if len({e["start"][:16] for e in itens}) != 1:
+        return "Os serviços dela têm horários diferentes ou não são só com a Shirley."
+    novo = date.fromisoformat(dia)
+    eventos = [e for e in _agenda_de(SHIRLEY_ID, novo, novo) if str(e.get("appointmentId")) != agendamento_id]
+    servicos = [((e.get("serviceName") or "").strip(), _minutos(e)) for e in itens]
+    return agenda.recusa_do_horario(novo, hora, servicos, eventos, _agora(), str(itens[0].get("customerId")), True)
 
 
 def _lembrar_marcado(

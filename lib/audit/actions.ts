@@ -650,6 +650,7 @@ export const AUDIT_ACTIONS = [
   "escalacao.etiqueta_de_espera_run",
   "agenda.vaga_da_espera_run",
   "agenda.orcamento_de_mechas_run",
+  "agenda.ordens_do_gerente_run",
   "agenda.pesquisa_de_satisfacao_run",
   "conversation.note_added",
   "conversation.note_deleted",
