@@ -1,7 +1,7 @@
 /**
  * GET/POST /api/v1/cron/etiqueta-de-espera — põe a etiqueta "Atendente", no WhatsApp Business, em
- * quem a assistente passou para a equipe, e devolve ao automático quando alguém a tira. A régua está em
- * `lib/escalacao/etiqueta-de-espera.ts`.
+ * quem a assistente passou para a equipe, e devolve ao automático quando alguém a tira. Põe também a
+ * "Lead" em quem ela agendou. As réguas estão em `lib/escalacao/etiqueta-de-{espera,lead}.ts`.
  *
  * De minuto em minuto, mas sem ninguém esperando ela só lê o banco. Só age com `ETIQUETA_DE_ESPERA=ligado`.
  * Auth: Bearer `INTERNAL_CRON_SECRET`.
@@ -14,7 +14,8 @@ import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { env } from "@/lib/env";
 import { rodarEtiquetaDeEspera } from "@/lib/escalacao/etiqueta-de-espera";
-import { canaisComEtiqueta, portasDaEtiqueta } from "@/lib/escalacao/etiqueta-de-espera-portas";
+import { canaisComEtiqueta, portasDaEtiqueta, portasDoLead } from "@/lib/escalacao/etiqueta-de-espera-portas";
+import { rodarEtiquetaDeLead } from "@/lib/escalacao/etiqueta-de-lead";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
 import { logger } from "@/lib/logger";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
@@ -22,7 +23,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
-const NADA = { postas: 0, tiradas: 0, devolvidas: 0, falhas: 0 };
+const NADA = { postas: 0, tiradas: 0, devolvidas: 0, leads: 0, falhas: 0 };
 
 async function handle(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -36,13 +37,18 @@ async function handle(req: NextRequest): Promise<Response> {
   try {
     const canais = await canaisComEtiqueta(admin as never, organizationId);
     const rodadas = await Promise.allSettled(
-      canais.map((c) => rodarEtiquetaDeEspera(portasDaEtiqueta(admin as never, organizationId, c, requestId))),
+      canais.map(async (c) => {
+        // Uma depois da outra: as duas gravam a lista inteira de etiquetas da conversa.
+        const espera = await rodarEtiquetaDeEspera(portasDaEtiqueta(admin as never, organizationId, c, requestId));
+        const lead = await rodarEtiquetaDeLead(portasDoLead(admin as never, organizationId, c, requestId));
+        return { ...espera, leads: lead.leads, falhas: espera.falhas + lead.falhas };
+      }),
     );
     const feito = { ...NADA };
     for (const r of rodadas) {
       if (r.status === "fulfilled") for (const k of Object.keys(feito) as (keyof typeof feito)[]) feito[k] += r.value[k];
     }
-    if (feito.postas + feito.tiradas + feito.devolvidas > 0) {
+    if (feito.postas + feito.tiradas + feito.devolvidas + feito.leads > 0) {
       await audit({
         action: "escalacao.etiqueta_de_espera_run",
         organizationId,

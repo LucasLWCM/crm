@@ -128,6 +128,7 @@ def get_appointment(appointment_id: str) -> dict:
         )
     return {
         "appointmentId": appt.get("id"),
+        "createdAt": appt.get("createdAt"),
         "primaryBookingId": appt.get("primaryBookingId"),
         "status": appt.get("status"),
         "statusLabelId": (appt.get("statusLabel") or {}).get("id"),

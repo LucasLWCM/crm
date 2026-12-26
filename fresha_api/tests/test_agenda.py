@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
 from fresha_api import _gestao, _leitura, client
@@ -195,6 +195,67 @@ class TestesDeMechas(Base):
         linhas = mcp.testes_de_mechas("2026-12-20")
         self.assertEqual([(l["cliente_id"], l["hora"], l["numero"]) for l in linhas], [("1", "09:00", "shirley"), ("6", "10:00", "salao")])
         self.assertEqual((linhas[1]["nome"], linhas[1]["profissional"]), ("Bia Souza", "Maju"))
+
+
+class AtendidasDoDia(Base):
+    def test_uma_linha_por_telefone_so_de_quem_veio(self):
+        d = "2026-12-21T"
+        com = lambda fone, *a, **k: {**ag(*a, **k), "customerPhone": fone}
+        self.eventos = [
+            com("+55 67 90000-0001", d + "09:00", d + "10:00", cliente="1", prof=ANA_P, servico="Tratamento"),
+            com("+55 67 90000-0001", d + "10:00", d + "11:00", cliente="1"),
+            com("+55 67 90000-0002", d + "09:00", d + "10:00", cliente="2", prof=ANA_P, servico="Finalização"),
+            com("+55 67 90000-0002", d + "10:00", d + "11:00", cliente="2", prof=MAJU),
+            com("+55 67 90000-0003", d + "09:00", d + "10:00", cliente="3", servico="Teste de mechas"),
+            com("+55 67 90000-0003", d + "10:00", d + "11:00", cliente="3", servico="Avaliação"),
+            {**com("+55 67 90000-0004", d + "09:00", d + "10:00", cliente="4"), "systemStatus": "NO_SHOW"},
+            {**com("+55 67 90000-0005", d + "09:00", d + "10:00", cliente="5"), "systemStatus": "CANCELLED"},
+            com(None, d + "09:00", d + "10:00", cliente="6"),
+            com("+55 67 90000-0007", d + "09:00", d + "10:00", cliente=None),
+            com("+55 67 90000-0008", d + "09:00", d + "10:00", cliente="8", servico="Teste de mechas"),
+            com("+55 67 90000-0008", d + "10:00", d + "11:00", cliente="8"),
+        ]
+        linhas = mcp.atendidas("2026-12-21")
+        self.assertEqual(
+            [(l["cliente_id"], l["numero"], l["profissionais"]) for l in linhas],
+            [("1", "shirley", ["Shirley"]), ("2", "salao", ["Ana", "Maju"]), ("8", "shirley", ["Shirley"])],
+        )
+
+    def test_sem_telefone_na_fresha_usa_a_conversa_guardada(self):
+        self.eventos = [{**ag("2026-12-21T09:00", "2026-12-21T10:00", cliente="6"), "customerPhone": None}]
+        with mock.patch.object(mcp, "_ler_sem_telefone", return_value={"contato:abc": [{"cliente_id": "6"}]}):
+            self.assertEqual([l["contact_id"] for l in mcp.atendidas("2026-12-21")], ["abc"])
+
+
+class AgendamentosNovos(Base):
+    """`criado_em` só vem no que foi criado nas últimas 24 horas, para a etiqueta de lead."""
+
+    def setUp(self):
+        super().setUp()
+        mcp._criados.clear()
+        self.criado = {}
+        self.f.get_appointment.side_effect = lambda i: {"createdAt": self.criado[i]}
+
+    def criar(self, aid, horas_atras):
+        quando = datetime.now(timezone.utc) - timedelta(hours=horas_atras)
+        self.criado[aid] = quando.strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.eventos.append(ag("2026-12-23T09:00", "2026-12-23T10:00", aid=aid))
+
+    def novas(self):
+        return {v["agendamento_id"]: v["criado_em"] for v in mcp.visitas("2026-12-23", "2026-12-23")}
+
+    def test_para_de_consultar_no_primeiro_antigo(self):
+        for aid, horas in (("98", 90), ("99", 80), ("100", 70), ("101", 5), ("102", 1)):
+            self.criar(aid, horas)
+        self.assertEqual(self.novas(), {"98": None, "99": None, "100": None, "101": self.criado["101"], "102": self.criado["102"]})
+        self.assertEqual([c.args[0] for c in self.f.get_appointment.call_args_list], ["102", "101", "100"])
+        self.novas()
+        self.assertEqual(self.f.get_appointment.call_count, 3)  # a data de criação não muda
+
+    def test_falha_na_consulta_nao_derruba_a_agenda(self):
+        self.criar("101", 1)
+        self.f.get_appointment.side_effect = RuntimeError("fora do ar")
+        self.assertEqual(self.novas(), {"101": None})
 
 
 class PausaDepoisDeTresSeguidos(Base):
@@ -894,7 +955,7 @@ class Visitas(unittest.TestCase):
             r = mcp.visitas("2026-12-23", "2026-12-23")
         self.assertEqual(r, [{
             "agendamento_id": "7", "cliente": "556788887777", "inicio": "2026-12-23T09:00",
-            "status": "UNCONFIRMED", "servico": "Corte de cabelo", "preco_centavos": 22000,
+            "status": "UNCONFIRMED", "servico": "Corte de cabelo", "preco_centavos": 22000, "criado_em": None,
         }])
 
     def test_cadastro_sem_telefone_e_achado_pela_conversa(self):

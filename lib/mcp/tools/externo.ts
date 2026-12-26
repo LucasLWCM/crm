@@ -42,6 +42,8 @@ import {
   type FerramentaRemota,
   type OpcoesDeChamada,
 } from "@/lib/mcp/servidor-externo/chamada";
+import { marcarParaLead } from "@/lib/escalacao/etiqueta-de-lead";
+import { ehAgendaDoSalao } from "@/lib/mcp/servidor-externo/agenda-do-salao";
 import type { EscolhaRemota } from "@/lib/mcp/servidor-externo/ids";
 import { CONEXAO_COMPARTILHADA, escritaLiberada } from "@/lib/mcp/servidor-externo/escrita-liberada";
 import { hostDoEndpoint, type ServidorMcpExterno } from "@/lib/mcp/servidor-externo/registro";
@@ -187,7 +189,7 @@ export function definirFerramentasRemotas(
         conexao: CONEXAO_COMPARTILHADA,
         escritaLiberada: !ehLeitura && escritaLiberada(escritasLiberadas, ferramenta.name),
       },
-      handler: async (input) => {
+      handler: async (input, ctx) => {
         // O ORÇAMENTO DO TURNO, aqui e não no cliente: a mesma chamada feita
         // pelo cadastro ("Testar conexão") pode esperar 15 s, quem está na
         // conversa não. Ver `tempos-do-turno.ts`.
@@ -197,6 +199,10 @@ export function definirFerramentasRemotas(
           (input ?? {}) as Record<string, unknown>,
           { ...opcoes, timeoutMs: opcoes?.timeoutMs ?? TIMEOUT_DA_CHAMADA_NO_TURNO_MS },
         );
+        // Recusa lança antes daqui; no simulador não há conversa.
+        if (ferramenta.name === "fresha_agendar" && ctx.conversaDoTurno && ehAgendaDoSalao(servidor.endpoint)) {
+          await marcarParaLead(ctx.supabase as never, ctx.organizationId, ctx.conversaDoTurno);
+        }
         return resultado.dados === undefined
           ? { texto: resultado.texto }
           : { texto: resultado.texto, dados: resultado.dados };

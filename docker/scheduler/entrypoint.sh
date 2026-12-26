@@ -136,6 +136,7 @@ CRONS="
 * * * * *|60|api/v1/cron/etiqueta-de-espera
 */5 * * * *|60|api/v1/cron/vaga-da-espera
 */2 * * * *|60|api/v1/cron/orcamento-de-mechas
+* * * * *|75|api/v1/cron/pesquisa-de-satisfacao
 40 4 * * *|120|api/v1/cron/data-retention
 20 5 * * *|120|api/v1/cron/media-retention
 "

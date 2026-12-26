@@ -3,6 +3,7 @@ import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { ETAPAS_DA_AGENDA, type EtapaDaAgenda } from "./funil-do-salao";
+import { leadPelaAgendaLigado, marcarLeadsDaAgenda, portasDoLeadPelaAgenda } from "./lead-pela-agenda";
 import { fetchFreshaJson } from "./sync-catalogo";
 
 /**
@@ -18,6 +19,8 @@ export interface Visita {
   status: string;
   servico: string;
   preco_centavos: number;
+  /** Só no agendamento criado nas últimas 24 horas. */
+  criado_em?: string | null;
 }
 
 export interface Situacao {
@@ -80,6 +83,8 @@ export interface ResultadoDoFunil {
   negocios: number;
   movidos: Array<{ lead_id: string; etapa: EtapaDaAgenda }>;
   falhas: number;
+  /** Conversas que vão ganhar a etiqueta "Lead" por agendamento feito direto na Fresha. */
+  leads: number;
   erro?: string;
 }
 
@@ -194,7 +199,7 @@ export async function sincronizarFunilPelaAgenda(
   requestId: string,
   agora = new Date(),
 ): Promise<ResultadoDoFunil> {
-  const resultado: ResultadoDoFunil = { ok: true, negocios: 0, movidos: [], falhas: 0 };
+  const resultado: ResultadoDoFunil = { ok: true, negocios: 0, movidos: [], falhas: 0, leads: 0 };
   const falhou = (erro: string) => ({ ...resultado, ok: false, erro });
   if (!process.env.FRESHA_API_BASE_URL?.trim() || !process.env.FRESHA_API_KEY?.trim()) return resultado;
 
@@ -224,12 +229,16 @@ export async function sincronizarFunilPelaAgenda(
   const porContato = new Map<string, Negocio>();
   for (const l of abertos as unknown as Negocio[]) if (!porContato.has(l.contact_id)) porContato.set(l.contact_id, l);
   resultado.negocios = porContato.size;
-  if (porContato.size === 0) return resultado;
 
   const { data: org } = await admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle();
   const fuso = org?.timezone || "America/Campo_Grande";
   const lidas = await lerVisitas(agora, fuso);
   if ("erro" in lidas) return falhou(lidas.erro);
+  if (leadPelaAgendaLigado()) {
+    const leads = await marcarLeadsDaAgenda(lidas.visitas, portasDoLeadPelaAgenda(admin as never, organizationId));
+    resultado.leads = leads.marcadas;
+    resultado.falhas += leads.falhas;
+  }
   const porCliente = new Map<string, Visita[]>();
   for (const v of lidas.visitas) {
     if (v.cliente) porCliente.set(v.cliente, [...(porCliente.get(v.cliente) ?? []), v]);

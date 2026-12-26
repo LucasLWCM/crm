@@ -14,6 +14,7 @@ import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada
 import { logger } from "@/lib/logger";
 
 import { CHAVE_DA_ETIQUETA, type ConversaNaEspera, type MarcaDaEtiqueta, type PortasDaEtiqueta } from "./etiqueta-de-espera";
+import { CHAVE_DO_LEAD, type ConversaAgendada, type PortasDoLead } from "./etiqueta-de-lead";
 import { devolverAtendimentoAoAgente } from "./retomada";
 
 /** O mundo real da etiqueta de espera: banco e WhatsApp Business. */
@@ -23,6 +24,11 @@ const ABERTAS = new Set(["open", "pending", "claimed", "ai_handling"]);
 const COR = 3;
 
 type Canal = ChannelSessionRef & { id: string };
+/** O WhatsApp guarda a etiqueta pelo endereço `@lid`: posta em outro, ela não aparece na conversa. */
+function enderecoDaEtiqueta(contato: ContatoDaFoto | null): string | null {
+  const chatId = contato ? chatIdDoContato(contato) : null;
+  return chatId?.endsWith("@lid") ? chatId : null;
+}
 interface Linha {
   id: string;
   status: string;
@@ -71,16 +77,12 @@ export function portasDaEtiqueta(
         .limit(500);
       if (error) throw new Error(error.message);
       return ((data ?? []) as unknown as Linha[])
-        .map((l): ConversaNaEspera => {
-          const chatId = l.contacts ? chatIdDoContato(l.contacts) : null;
-          return {
-            id: l.id,
-            // O WhatsApp guarda a etiqueta pelo endereço `@lid`: posta em outro, ela não aparece na conversa.
-            chatId: chatId?.endsWith("@lid") ? chatId : null,
-            esperando: l.bot_silenced_until === "infinity" && ABERTAS.has(l.status) && l.contacts?.ai_opt_out !== true,
-            marca: (l.metadata?.[CHAVE_DA_ETIQUETA] as MarcaDaEtiqueta | undefined) ?? null,
-          };
-        })
+        .map((l): ConversaNaEspera => ({
+          id: l.id,
+          chatId: enderecoDaEtiqueta(l.contacts),
+          esperando: l.bot_silenced_until === "infinity" && ABERTAS.has(l.status) && l.contacts?.ai_opt_out !== true,
+          marca: (l.metadata?.[CHAVE_DA_ETIQUETA] as MarcaDaEtiqueta | undefined) ?? null,
+        }))
         .filter((c) => c.esperando || c.marca);
     },
     etiquetas: () => adapter.listLabels!(escopo),
@@ -111,5 +113,37 @@ export function portasDaEtiqueta(
         conversation_id: conversationId,
         erro: erro instanceof Error ? erro.message : String(erro),
       }),
+  };
+}
+
+/** O mundo real da etiqueta de lead, no mesmo número. */
+export function portasDoLead(admin: SupabaseClient, organizationId: string, canal: Canal, requestId: string): PortasDoLead {
+  const { agora, etiquetas, doChat, gravarNoChat, aoFalhar } = portasDaEtiqueta(admin, organizationId, canal, requestId);
+  return {
+    agora,
+    etiquetas,
+    doChat,
+    gravarNoChat,
+    aoFalhar,
+    agendadas: async () => {
+      const { data, error } = await admin
+        .from("conversations")
+        .select("id, metadata, contacts!inner(wa_identity, wa_lid, phone_number, kind, source_metadata)")
+        .eq("organization_id", organizationId)
+        .eq("channel_session_id", canal.id)
+        .eq("is_group", false)
+        .not(`metadata->${CHAVE_DO_LEAD}`, "is", null)
+        .limit(200);
+      if (error) throw new Error(error.message);
+      return ((data ?? []) as unknown as Linha[]).map((l): ConversaAgendada => ({
+        id: l.id,
+        chatId: enderecoDaEtiqueta(l.contacts),
+        em: String((l.metadata?.[CHAVE_DO_LEAD] as { em?: unknown } | undefined)?.em ?? ""),
+      }));
+    },
+    concluir: async (c) => {
+      const r = await patchDaConversa(admin, { organizationId, conversationId: c.id, remover: [CHAVE_DO_LEAD] });
+      if (!r.ok) throw new Error(r.motivo === "falha" ? r.mensagem : r.motivo);
+    },
   };
 }

@@ -15,6 +15,8 @@ export const NOME_DA_ETIQUETA = "Atendente";
 /** A chave deste módulo em `conversations.metadata`. */
 export const CHAVE_DA_ETIQUETA = "etiqueta_de_espera";
 const FALTAS_PARA_DEVOLVER = 2;
+/** A equipe pode reescrever o nome no celular, e o WhatsApp recusa duas etiquetas que só diferem nas maiúsculas. */
+const mesmoNome = (nome: string) => nome.trim().toLowerCase() === NOME_DA_ETIQUETA.toLowerCase();
 
 export interface MarcaDaEtiqueta {
   em: string;
@@ -60,7 +62,7 @@ export async function rodarEtiquetaDeEspera(p: PortasDaEtiqueta): Promise<Result
   if (conversas.length === 0) return feito;
 
   const existentes = await p.etiquetas();
-  let etiqueta = existentes.find((e) => e.nome === NOME_DA_ETIQUETA)?.id;
+  let etiqueta = existentes.find((e) => mesmoNome(e.nome))?.id;
   if (!etiqueta && conversas.some((c) => c.esperando)) {
     // Lista vazia é acervo desligado ou ainda sem as etiquetas do celular: o WhatsApp daria à nova o id 1,
     // por cima da que já o usa. Ver infra/etiquetas/ligar.mjs.

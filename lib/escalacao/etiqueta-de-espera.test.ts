@@ -77,6 +77,13 @@ describe("etiqueta de espera", () => {
     expect(c.marca).toEqual({ em: AGORA.toISOString(), vista: true, faltas: 0 });
   });
 
+  it("a equipe reescreveu o nome no celular: é a mesma etiqueta, não cria outra", async () => {
+    const { m, rodar } = mundo({ conversas: [conversa()], etiquetas: [{ id: "77", nome: " ATENDENTE " }] });
+    expect(await rodar()).toMatchObject({ postas: 1, falhas: 0 });
+    expect(m.noChat).toContain("77");
+    expect(m.chamadas.some((c) => c.startsWith("criar"))).toBe(false);
+  });
+
   it("enquanto a etiqueta está lá, nada muda", async () => {
     const { m, rodar } = mundo({ conversas: [conversa({ marca: marca() })], noChat: ["10", "77"] });
     expect(await rodar()).toEqual({ postas: 0, tiradas: 0, devolvidas: 0, falhas: 0 });

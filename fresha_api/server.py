@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, model_validator
 from . import client as fresha
 from .config import SessionExpired
 from .mcp_endpoint import router as mcp_router
-from .mcp_endpoint import a_confirmar, testes_de_mechas, vagas_da_espera, visitas
+from .mcp_endpoint import a_confirmar, atendidas, testes_de_mechas, vagas_da_espera, visitas
 
 API_KEY = os.environ.get("API_KEY", "")
 
@@ -185,6 +185,12 @@ def listar_visitas(inicio: date, fim: date):
 def listar_a_confirmar(dia: date):
     """Agenda do dia, por telefone e com o número que deve falar com cada uma, para a rotina de confirmação de presença do CRM."""
     return a_confirmar(dia.isoformat())
+
+
+@app.get("/atendidas", dependencies=auth, tags=["agendamentos"])
+def listar_atendidas(dia: date):
+    """Quem compareceu nesse dia, por telefone, para a pesquisa de satisfação do CRM."""
+    return atendidas(dia.isoformat())
 
 
 @app.get("/testes-de-mechas", dependencies=auth, tags=["agendamentos"])

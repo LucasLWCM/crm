@@ -650,6 +650,7 @@ export const AUDIT_ACTIONS = [
   "escalacao.etiqueta_de_espera_run",
   "agenda.vaga_da_espera_run",
   "agenda.orcamento_de_mechas_run",
+  "agenda.pesquisa_de_satisfacao_run",
   "conversation.note_added",
   "conversation.note_deleted",
   // Rascunho sugerido por integração (issue #1611): quem criou o texto que a

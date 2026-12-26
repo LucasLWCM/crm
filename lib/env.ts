@@ -755,6 +755,8 @@ const schema = z.object({
   AVISO_DE_VAGA: z.string().optional().default(""),
   /** WhatsApp (+55…) de quem responde os orçamentos de mechas. Vazio desliga o cron `orcamento-de-mechas`. */
   ORCAMENTO_DE_MECHAS_PARA: z.string().optional().default(""),
+  /** `ligado` pergunta às clientes atendidas ontem o que acharam e pede avaliação no Google a quem só elogiou. */
+  PESQUISA_DE_SATISFACAO: z.string().optional().default(""),
   LEMBRETE_NA_VESPERA: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional().default(""),
 });
 

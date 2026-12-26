@@ -43,7 +43,7 @@ import re
 import secrets
 import time
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -221,8 +221,36 @@ def _cadastros_da_conversa(telefone: Optional[str]) -> list[dict]:
     return achados
 
 
+_criados: dict[str, str] = {}
+
+
+def _criados_ha_pouco(eventos: list[dict]) -> dict[str, str]:
+    """Quando foi criado cada agendamento das últimas 24 horas.
+
+    A agenda não traz essa data, e a consulta é uma por agendamento. Como a Fresha numera em ordem de
+    criação, basta ir do maior número para o menor e parar no primeiro antigo."""
+    limite = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    novos = {}
+    for aid in sorted({str(a["appointmentId"]) for a in eventos if str(a["appointmentId"]).isdigit()}, key=int, reverse=True):
+        try:
+            criado = _criados.get(aid) or str(fresha.get_appointment(aid).get("createdAt") or "")
+        except Exception as exc:  # a etiqueta não pode derrubar o funil: a próxima rodada tenta de novo
+            log.warning("não li a criação do agendamento: %s", type(exc).__name__)
+            break
+        if criado:
+            _criados[aid] = criado
+        if criado < limite:
+            break
+        novos[aid] = criado
+    return novos
+
+
 def visitas(inicio: str, fim: str) -> list[dict]:
-    """Agenda resumida para o funil do CRM: identifica a cliente só pela chave do telefone, sem nome."""
+    """Agenda resumida para o funil do CRM: identifica a cliente só pela chave do telefone, sem nome.
+
+    `criado_em` só vem no agendamento criado nas últimas 24 horas."""
+    eventos = fresha.list_appointments(inicio, fim)
+    criados = _criados_ha_pouco(eventos)
     chaves = {c["cliente_id"]: k for k, cs in _ler_sem_telefone().items() for c in cs}
     return [
         {
@@ -232,8 +260,9 @@ def visitas(inicio: str, fim: str) -> list[dict]:
             "status": a["systemStatus"],
             "servico": (a.get("serviceName") or "").strip(),
             "preco_centavos": round(float(a.get("price") or 0) * 100),
+            "criado_em": criados.get(str(a["appointmentId"])),
         }
-        for a in fresha.list_appointments(inicio, fim)
+        for a in eventos
     ]
 
 
@@ -292,6 +321,45 @@ def testes_de_mechas(desde: str) -> list[dict]:
         and a.get("systemStatus") not in ("NO_SHOW", "CANCELLED")
         and datetime.fromisoformat(a["end"][:16]) <= agora.replace(tzinfo=None)
     ]
+
+
+def atendidas(dia: str) -> list[dict]:
+    """Quem compareceu nesse dia, uma linha por telefone, para a pesquisa de satisfação.
+
+    Quem só fez teste de mechas ou avaliação fica de fora. `numero` é o WhatsApp que fala com ela: o da
+    Shirley quando a Shirley a atendeu."""
+    chaves = {c["cliente_id"]: k for k, cs in _ler_sem_telefone().items() for c in cs}
+    linhas: dict[str, dict] = {}
+    for a in sorted(fresha.list_appointments(dia, dia), key=lambda a: a["start"]):
+        servico = (a.get("serviceName") or "").strip().lower()
+        if not a.get("customerId") or a.get("systemStatus") in ("NO_SHOW", "CANCELLED"):
+            continue
+        if servico == "teste de mechas" or servico.startswith("avaliação"):
+            continue
+        cliente_id = str(a["customerId"])
+        chave = _chave_telefone(a.get("customerPhone")) or chaves.get(cliente_id)
+        if not chave:
+            continue
+        linha = linhas.setdefault(
+            chave,
+            {
+                "cliente_id": cliente_id,
+                "nome": (a.get("customerName") or "").strip(),
+                "telefone": a.get("customerPhone") or None,
+                "contact_id": chave[len("contato:"):] if chave.startswith("contato:") else None,
+                "numero": "salao",
+                "profissionais": [],
+            },
+        )
+        quem = NOMES.get(str(a.get("employeeId")))
+        if quem and quem not in linha["profissionais"]:
+            linha["profissionais"].append(quem)
+        if str(a.get("employeeId")) == SHIRLEY_ID:
+            linha["numero"] = "shirley"
+    for linha in linhas.values():
+        if linha["numero"] == "shirley":
+            linha["profissionais"] = [NOMES[SHIRLEY_ID]]
+    return list(linhas.values())
 
 
 def vagas_da_espera() -> list[dict]:

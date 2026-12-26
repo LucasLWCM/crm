@@ -17,6 +17,8 @@ services:
       AVISO_DE_VAGA: ${AVISO_DE_VAGA:-ligado}
       # Quem passa os orçamentos de mechas. O número fica só no .env do servidor.
       ORCAMENTO_DE_MECHAS_PARA: ${ORCAMENTO_DE_MECHAS_PARA:-}
+      # Pergunta às clientes de ontem o que acharam. PESQUISA_DE_SATISFACAO=desligado no .env para tudo.
+      PESQUISA_DE_SATISFACAO: ${PESQUISA_DE_SATISFACAO:-ligado}
     # Só pela própria máquina: serve ao túnel SSH, nunca à internet.
     ports: ["127.0.0.1:3000:3000"]
   fresha-api:
