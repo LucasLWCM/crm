@@ -96,6 +96,7 @@ export function portasDasOrdens(admin: SupabaseClient, organizationId: string, t
       const perguntas = abertos.flatMap((o) => (o.perguntas as string[] | null) ?? []);
       return { perguntas, aberto: perguntas.length > 0, aConfirmar: abertos.some((o) => o.status === "a_confirmar") };
     },
+    avisoDepoisDe: zap.avisoDepoisDe,
     ler: (texto, anterior) => lerOrdem(organizationId, null, texto, anterior, new Date()),
     ravena: () => canaisDeAtendimento(admin, organizationId),
     mudarRavena: async (ligada, numero) => {

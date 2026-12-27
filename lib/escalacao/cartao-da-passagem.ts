@@ -41,6 +41,7 @@
  * Como aquilo vira pixels. Isso é de `components/inbox/PassagemCard.tsx`, e a
  * prova de que a tela mostra o que a função decidiu é a prova em tela (DoD 12).
  */
+import { encurtar } from "./motivo-curto";
 import {
   FRASE_DO_MOTIVO,
   FRASE_DO_MOTIVO_DO_AVISO,
@@ -135,6 +136,11 @@ export interface CartaoDaPassagem {
   /** Em português. A tela passa por `t()`; o código do banco não chega lá. */
   titulo: string;
   motivo: string;
+  /**
+   * O que a tela mostra: um parágrafo curto com o porquê. O resto do cartão (tentativas, resumo, falas)
+   * fica no banco, porque a conversa está logo acima. `null` = ninguém escreveu; a tela usa `motivo`.
+   */
+  porque: string | null;
   /**
    * Quem percebeu a irritação foi o Jev (D11): a tela acrescenta "(percebido
    * pelo Jev)" ao motivo. Só na tela da equipe — nunca na mensagem ao cliente.
@@ -280,6 +286,7 @@ export function montarCartoesDaPassagem(
       recolhido: !ultima,
       titulo: optOut ? TITULO_OPT_OUT : TITULO_PADRAO,
       motivo: FRASE_DO_MOTIVO[p.motivo_codigo],
+      porque: anonimizada ? null : encurtar(p.content),
       // O motivo aparece em destaque, e o resumo embaixo é que dizia quem
       // percebeu: a atribuição ficava longe da frase que ela qualifica.
       percebidoPeloJev:

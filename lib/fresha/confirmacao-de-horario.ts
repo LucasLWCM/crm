@@ -23,6 +23,9 @@ import type { NumeroDeAtendimento } from "./numero-do-salao";
  * imediatamente antes de cada mensagem e de cada cancelamento.
  */
 export const FUSO_DO_SALAO = "America/Campo_Grande";
+/** Com eles a gerência acha, na Central, o que pede uma pessoa. */
+export const TITULO_DE_CONFIRMAR = "Confirmar o horário";
+export const REF_DA_FALHA_DA_CONFIRMACAO = "confirmacao_de_horario";
 const MINUTO = 60_000;
 const DIA_MS = 24 * 60 * MINUTO;
 /** Tempo para a Ravena ler a resposta que acabou de chegar e registrar na agenda. */
@@ -311,7 +314,7 @@ export async function rodarConfirmacoes(p: Portas): Promise<ResultadoDaRodada> {
     const data = `${l.dia.slice(8, 10)}/${l.dia.slice(5, 7)}`;
     await p.avisarEquipe(
       l,
-      `Confirmar o horário de ${data} às ${falada(l.hora)}`,
+      `${TITULO_DE_CONFIRMAR} de ${data} às ${falada(l.hora)}`,
       MOTIVOS[motivo] ?? `A mensagem de confirmação não saiu (${motivo}). Fale com ela por outro caminho.`,
     );
   };

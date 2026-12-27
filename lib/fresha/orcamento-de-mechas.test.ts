@@ -29,6 +29,7 @@ function mundo(hora = "18:00", testes: TesteDeMechas[] = [teste("1", "Maria Silv
     falhaCliente: null as string | null,
     leiturasDaAgenda: 0,
     colhida: "",
+    avisoNoMeio: false,
   };
   const enviados = new Set<string>();
   const p: PortasDoOrcamento = {
@@ -45,6 +46,7 @@ function mundo(hora = "18:00", testes: TesteDeMechas[] = [teste("1", "Maria Silv
     },
     gravar: async (l, campos) => void Object.assign(l, campos),
     mensagens: async (desde) => m.inbox.filter((x) => x.em > desde),
+    avisoDepoisDe: async () => m.avisoNoMeio,
     idPara: (l, chave) => `${l.id}/${chave}`,
     falarComEquipe: async (id, texto) => {
       if (!enviados.has(id)) m.equipe.push({ id, texto });
@@ -217,6 +219,19 @@ describe("resposta", () => {
     await w.rodar();
     expect(w.m.clientes).toEqual([]);
     expect(w.ultima().texto).toMatch(/em cima da mensagem/);
+  });
+
+  it("um aviso saiu depois da prévia: o ok solto não manda o orçamento; em cima dela, manda", async () => {
+    w.responde("900", pedido("1"));
+    await w.rodar();
+    w.m.avisoNoMeio = true;
+    w.responde("ok");
+    await w.rodar();
+    expect(w.m.clientes).toEqual([]);
+    expect(w.ultima().texto).toContain("em cima da mensagem");
+    w.responde("sim", pedido("1"));
+    await w.rodar();
+    expect(w.m.clientes).toHaveLength(1);
   });
 
   it("corrigir troca o valor, e o sim na prévia antiga não vale", async () => {

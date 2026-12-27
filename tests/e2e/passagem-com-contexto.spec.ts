@@ -165,45 +165,20 @@ test.describe("a passagem para humano chega com contexto", () => {
     await expect(cartao).toHaveAttribute("data-passagem-estado", "aberta");
     await captura(page, "10-cartao-na-conversa");
 
-    // ─── 2. as quatro respostas ───────────────────────────────────────────
+    // ─── 2. o porquê, num parágrafo só ───────────────────────────────────
     await expect(
       cartao.getByTestId("passagem-motivo"),
-      "o motivo é a primeira pergunta de quem assume",
-    ).toHaveText(cenario.motivo_frase);
-
-    // `.first()` porque o rótulo da seção e o corpo do resumo (que narra "Por
-    // que a IA passou…") carregam o mesmo trecho — sem ele o localizador vira
-    // *strict mode violation* e o vermelho fala de sintaxe, não do produto.
-    await expect(cartao.getByText("O cliente quer").first()).toBeVisible();
-    await expect(
-      cartao,
-      "o cartão tem de dizer o que o cliente quer, na leitura da IA",
-    ).toContainText("falar com uma pessoa sobre a troca do produto");
-
-    const tentativas = cartao.getByTestId("passagem-tentativas");
-    await expect(tentativas).toBeVisible();
-    await expect(tentativas).toContainText(cenario.tentativa);
-    expect(
-      await tentativas.locator("li").count(),
-      "a lista do que a IA tentou não pode nascer vazia",
-    ).toBeGreaterThan(0);
-
-    // A fala do cliente, LITERAL e entre aspas — citação, nunca conclusão.
-    const citacao = cartao.locator("blockquote");
-    await expect(citacao).toBeVisible();
-    await expect(citacao).toContainText(cenario.fala_do_cliente);
-    const textoDaCitacao = (await citacao.innerText()).trim();
-    expect(
-      textoDaCitacao.startsWith("“") && textoDaCitacao.endsWith("”"),
-      "a palavra do cliente sai entre aspas para não se confundir com a conclusão da IA",
-    ).toBe(true);
+      "o porquê é a primeira pergunta de quem assume",
+    ).not.toBeEmpty();
+    // O que já está na conversa não se repete no cartão.
+    await expect(cartao.locator("blockquote, ol")).toHaveCount(0);
 
     // E se o cliente foi avisado. Neste cenário o motor não mandou aviso ao
     // lead, então a tela diz o estado que existe — a ausência da seção seria
     // "não sei" disfarçado de "está tudo bem".
     const aviso = cartao.getByTestId("passagem-aviso-ao-cliente");
     if ((await aviso.count()) > 0) {
-      await expect(aviso).toContainText(/O cliente (já foi avisado|NÃO foi avisado)/);
+      await expect(aviso).toContainText(/O cliente NÃO foi avisado/);
     }
 
     // ─── 3. vocabulário de banco não chega à tela ─────────────────────────

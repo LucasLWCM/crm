@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import type { CartaoDaPassagem } from "@/lib/escalacao/cartao-da-passagem";
+import { encurtar } from "@/lib/escalacao/motivo-curto";
 import { Robot, Warning } from "@/lib/ui/icons";
 
 interface Props {
@@ -27,7 +28,7 @@ interface Props {
  * O cabeçalho já travou a largura da tela inteira uma vez (707px de
  * `min-content`, empurrando o painel de CRM 311px para fora da viewport em
  * 1280px) — o comentário no topo de `ConversationHeader.tsx` conta a história.
- * Ele é uma barra de selos de 10px; um cartão de seis linhas ali reintroduz o
+ * Ele é uma barra de selos de 10px; um cartão ali reintroduz o
  * defeito que o `flex-wrap` acabou de consertar.
  *
  * O painel lateral é coluna de CONSULTA: a pessoa olha para lá depois, e ele
@@ -41,8 +42,8 @@ interface Props {
  *
  * ═══ O que NÃO pode virar link ═══
  *
- * `falaDoCliente` e `textoDeQuemPassou` são texto de FORA (o cliente, o modelo,
- * um agente MCP). Eles já passaram por `sanitizarTextoDoLead` na escrita, mas a
+ * `porque` e `clienteQuer` são texto de FORA (o cliente, o modelo, um agente MCP).
+ * Eles já passaram por `sanitizarTextoDoLead` na escrita, mas a
  * regra na tela é mais simples e mais segura: **nada aqui vira `<a>`**. Um link
  * renderizado a partir do que o cliente digitou é phishing dentro do CRM, de
  * graça e com a autoridade da nossa interface.
@@ -52,8 +53,7 @@ interface Props {
  * `<article aria-labelledby>` com `<h3>` — o cartão é um marco, não um parágrafo
  * solto no fio. O ⚠ tem `aria-hidden` e a severidade viaja no TEXTO ("O cliente
  * NÃO foi avisado"), nunca só na cor: cor não sobrevive ao daltonismo nem ao
- * teste do metro. As tentativas são `<ol>` de verdade, e as passagens antigas
- * usam `<details>` nativo — teclado e leitor de tela de graça.
+ * teste do metro. As passagens antigas usam `<details>` nativo — teclado e leitor de tela de graça.
  *
  * ⚠️ **GUARDA DE LOCALIZADOR.** O convite se chama "Assumir e responder", e o
  * cabeçalho tem um botão "Assumir". As duas specs que clicam o do cabeçalho usam
@@ -82,7 +82,7 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
             {cartao.percebidoPeloJev && <> {t("(percebido pelo Jev)")}</>} · {hora}
           </summary>
           <div className="mt-2">
-            <Corpo cartao={cartao} tituloId={tituloId} />
+            <Corpo cartao={cartao} />
           </div>
         </details>
       </div>
@@ -111,7 +111,7 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
           <span className="shrink-0 text-xs text-muted-foreground">{hora}</span>
         </div>
 
-        <Corpo cartao={cartao} tituloId={tituloId} />
+        <Corpo cartao={cartao} />
 
         <Rodape
           cartao={cartao}
@@ -124,10 +124,9 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
   );
 }
 
-/** As seções. Separado do invólucro porque o estado recolhido reusa exatamente isto. */
-function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: string }) {
+/** O porquê, num parágrafo. Separado do invólucro porque o estado recolhido reusa exatamente isto. */
+function Corpo({ cartao }: { cartao: CartaoDaPassagem }) {
   const t = useT();
-  const envios = cartao.enviosDoTurno;
 
   if (cartao.anonimizada) {
     return (
@@ -137,150 +136,35 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
     );
   }
 
+  const vetado = cartao.enviosDoTurno?.vetos[0];
+
   return (
     <>
-      <p className="mt-1.5 font-medium" data-testid="passagem-motivo">
-        {t(cartao.motivo)}
+      <p className="mt-1 break-words" data-testid="passagem-motivo">
+        {cartao.porque ?? t(cartao.motivo)}
+        {cartao.porque === null && cartao.clienteQuer !== null && `: ${cartao.clienteQuer}`}
         {cartao.percebidoPeloJev && <> {t("(percebido pelo Jev)")}</>}
       </p>
 
-      {cartao.clienteQuer !== null && (
-        <Secao rotulo={t("O cliente quer")}>
-          <p className="whitespace-pre-wrap break-words">{cartao.clienteQuer}</p>
-        </Secao>
-      )}
-
-      {cartao.tentativas.length > 0 && (
-        <Secao rotulo={t("A IA já tentou")}>
-          <ol className="list-decimal space-y-0.5 pl-4" data-testid="passagem-tentativas">
-            {cartao.tentativas.map((tentativa, i) => (
-              <li key={`${tituloId}-t${i}`} className="whitespace-pre-wrap break-words">
-                {tentativa.o_que}
-                {tentativa.desfecho !== undefined && ` → ${tentativa.desfecho}`}
-              </li>
-            ))}
-          </ol>
-        </Secao>
-      )}
-
-      {/* #6093 — o que a cadeia barrou ANTES do cliente. Seção separada da
-          lista de tentativas de propósito: "tentei" e "o cliente recebeu" são
-          fatos diferentes, e juntá-los foi o que fez quem assumiu acreditar que
-          o preço já tinha sido dito. A frase vem do veto, entre aspas, como
-          citação — nunca como conclusão da IA. */}
-      {envios !== null && envios.vetos.length > 0 && (
-        <Secao rotulo={t("Barrado antes do envio")}>
-          <p className="text-xs text-muted-foreground" data-testid="passagem-veto-aviso">
-            {t("O cliente NÃO recebeu esta mensagem.")}
-          </p>
-          {/* #6093 — quando o turno teve veto e nenhuma mensagem chegou, o
-              `o_que_tentei` inteiro é tentativa barrada: paráfrase da frase
-              vetada e trecho da mesma mensagem (o preço) vêm para cá, e não
-              para "A IA já tentou". Lista sem o desfecho declarado, que não
-              aconteceu. */}
-          {cartao.tentativasBarradas.length > 0 && (
-            <>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t("Tentativas que não chegaram ao cliente:")}
-              </p>
-              <ol
-                className="mt-0.5 list-decimal space-y-0.5 pl-4"
-                data-testid="passagem-tentativas-barradas"
-              >
-                {cartao.tentativasBarradas.map((tentativa, i) => (
-                  <li key={`${tituloId}-b${i}`} className="whitespace-pre-wrap break-words">
-                    {tentativa.o_que}
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-          <ul className="mt-1 space-y-0.5 pl-4" data-testid="passagem-vetos">
-            {envios.vetos.map((veto, i) => (
-              <li key={`${tituloId}-v${i}`} className="break-words">
-                {veto.frase !== null ? (
-                  <span className="italic">“{veto.frase}”</span>
-                ) : (
-                  <span className="italic">{t("Sem a frase registrada no rastro.")}</span>
-                )}
-                {veto.codigo !== null && (
-                  <code className="ml-1 rounded-[4px] bg-muted px-1 py-0.5 text-xs">
-                    {veto.codigo}
-                  </code>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("Mensagens que chegaram ao cliente neste turno:")} {envios.chegaram}
-          </p>
-        </Secao>
-      )}
-
-      {/* Aspas e itálico separam a PALAVRA DO CLIENTE da conclusão da IA. Quem lê
-          precisa saber o que foi dito de quem interpretou — é a mitigação de
-          injeção pelo histórico levada para a tela, não só para o prompt. */}
-      {cartao.falaDoCliente !== null && (
-        <Secao rotulo={t("Últimas palavras do cliente")}>
-          <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border pl-2 italic">
-            {`“${cartao.falaDoCliente}”`}
-          </blockquote>
-        </Secao>
-      )}
-
-      {/* "(confira)" no rótulo, e não numa nota de rodapé: é a IA resumindo, e
-          quem vai responder assume o que disser. Esconder a seção quando ela é o
-          piso evita o cabeçalho órfão — três linhas para dizer nada. */}
-      {cartao.resumo !== null && (
-        <Secao rotulo={t("Resumo da IA (confira)")}>
-          <p className="whitespace-pre-wrap break-words" data-testid="passagem-resumo">
-            {cartao.resumo}
-          </p>
-        </Secao>
-      )}
-
-      {cartao.textoDeQuemPassou !== null && (
-        <Secao rotulo={t("Escrito por quem passou")}>
-          <p className="whitespace-pre-wrap break-words">{cartao.textoDeQuemPassou}</p>
-        </Secao>
-      )}
-
-      {cartao.semContexto && !cartao.anonimizada && (
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {t("Sem resumo acumulado ainda — a conversa é recente. Role para cima para ver tudo o que foi dito.")}
+      {/* #6093: quem assume precisa saber que a resposta da IA não chegou, senão acha que já foi dito. */}
+      {vetado && (
+        <p className="mt-2 break-words text-xs" data-testid="passagem-veto-aviso">
+          {t("Barrado antes do envio")}
+          {vetado.frase !== null && <>: <span className="italic">“{encurtar(vetado.frase)}”</span></>}
         </p>
       )}
 
-      {cartao.aviso !== null && (
-        <p
-          className="mt-2 flex items-start gap-1.5 text-xs"
-          data-testid="passagem-aviso-ao-cliente"
-        >
-          {cartao.aviso.avisado ? (
-            <span>{t("O cliente já foi avisado de que uma pessoa vai assumir.")}</span>
-          ) : (
-            <>
-              <Warning size={13} weight="fill" aria-hidden className="mt-0.5 shrink-0" />
-              <span>
-                {t("O cliente NÃO foi avisado — ele está esperando sem saber.")}
-                {cartao.aviso.frase !== null && ` (${t(cartao.aviso.frase)})`}
-              </span>
-            </>
-          )}
+      {/* Só quando pede ação: avisado é o normal, e dizê-lo sempre era ruído. */}
+      {cartao.aviso !== null && !cartao.aviso.avisado && (
+        <p className="mt-2 flex items-start gap-1.5 text-xs" data-testid="passagem-aviso-ao-cliente">
+          <Warning size={13} weight="fill" aria-hidden className="mt-0.5 shrink-0" />
+          <span>
+            {t("O cliente NÃO foi avisado — ele está esperando sem saber.")}
+            {cartao.aviso.frase !== null && ` (${t(cartao.aviso.frase)})`}
+          </span>
         </p>
       )}
     </>
-  );
-}
-
-function Secao({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
-  return (
-    <div className="mt-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {rotulo}
-      </p>
-      <div className="mt-0.5">{children}</div>
-    </div>
   );
 }
 

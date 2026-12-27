@@ -9,8 +9,8 @@ import type { NumeroDeAtendimento } from "./numero-do-salao";
  * A partir do meio-dia, pergunta a quem foi atendida ontem o que achou. Uma mensagem por vez em cada
  * WhatsApp, com intervalos sorteados pelo resto da tarde: disparo em massa derruba o número.
  *
- * Só elogio recebe o link do Google. Qualquer ressalva, dúvida ou falha de leitura vai para a equipe sem
- * link. Mandar o link só a quem elogiou é decisão do salão, que conhece a política do Google.
+ * Só elogio recebe o link do Google, depois de um agradecimento escrito sobre o que ela contou. Qualquer
+ * ressalva, dúvida ou falha de leitura vai para a equipe sem link. Mandar o link só a quem elogiou é decisão do salão, que conhece a política do Google.
  */
 const MINUTO = 60_000;
 const HORA = 60 * MINUTO;
@@ -27,7 +27,7 @@ const ESPERA_DA_IA = 15 * MINUTO;
 export const VALIDADE_DA_PESQUISA_MS = 48 * HORA;
 
 const LINKS: Record<NumeroDeAtendimento, string> = {
-  shirley: "https://share.google/36FPsQfBJl2gvqyhQ",
+  shirley: "https://g.page/r/CVNFa5Pu-tq8EBM/review",
   salao: "https://g.page/r/CQy-CYHlpA9L/review",
 };
 
@@ -69,6 +69,14 @@ export interface Leitura {
   resumo: string;
 }
 
+/** O agradecimento escrito para esta cliente, por uma segunda leitura independente da primeira. */
+export interface Escrita {
+  /** A segunda leitura achou uma crítica que a primeira deixou passar. */
+  tem_ressalva: boolean;
+  acolhimento: string;
+  convite: string;
+}
+
 export interface FalaDaCliente {
   texto: string | null;
   em: string;
@@ -95,7 +103,7 @@ export interface PortasDaPesquisa {
   /** `chave` identifica a mensagem: a mesma nunca sai duas vezes. */
   enviar(
     linha: LinhaDaPesquisa,
-    chave: "abertura" | "resposta",
+    chave: "abertura" | "resposta" | "convite",
     texto: string,
     cliente?: Atendida,
   ): Promise<{ ok: true } | { ok: false; motivo: string }>;
@@ -109,10 +117,13 @@ export interface PortasDaPesquisa {
   }>;
   /** `null` = a IA não respondeu. */
   ler(linha: LinhaDaPesquisa, textos: string[]): Promise<Leitura | null>;
+  /** `null` = a IA não respondeu. */
+  escrever(linha: LinhaDaPesquisa, textos: string[]): Promise<Escrita | null>;
   jaPediuGoogle(linha: LinhaDaPesquisa): Promise<boolean>;
   /** `calada`: volta à assistente; `respondendo`: e ela responde o que ficou pendente; `equipe`: segue a pausa de quem falou. */
   soltar(linha: LinhaDaPesquisa, como: "calada" | "respondendo" | "equipe"): Promise<void>;
-  passarParaEquipe(linha: LinhaDaPesquisa, titulo: string, corpo: string): Promise<void>;
+  /** `porque` é o que a equipe lê dentro da conversa. */
+  passarParaEquipe(linha: LinhaDaPesquisa, titulo: string, corpo: string, porque: string): Promise<void>;
 }
 
 export interface ResultadoDaPesquisa {
@@ -146,18 +157,35 @@ export const textoDeAbertura = (nome: string) =>
       "Se gostou, vou adorar saber, e se algo não ficou como você esperava, me conta também, para a gente poder cuidar disso 🌷",
   ].join("\n\n");
 
-export function textoDoElogio(nome: string, numero: NumeroDeAtendimento, profissionais: string[], pedeAvaliacao: boolean): string {
+/** Texto de IA que não pode chegar à cliente: link, número (preço, hora, nota) ou tamanho de textão. */
+const serve = (t: string) => t.length > 0 && t.length <= 400 && !/\d|https?:|www\.|\.com|g\.page/i.test(t);
+
+/** Uma ou duas mensagens: o agradecimento e, depois, o pedido de avaliação com o link no fim. */
+export function textosDoElogio(
+  nome: string,
+  numero: NumeroDeAtendimento,
+  profissionais: string[],
+  pedeAvaliacao: boolean,
+  escrita: Escrita | null,
+): string[] {
   const quem = profissionais.length > 0 ? profissionais.map((p) => `a ${p}`).join(" e ") : "a equipe";
+  const acolhimento = escrita?.acolhimento.trim() ?? "";
+  const convite = escrita?.convite.trim() ?? "";
   return [
-    `Que alegria ler isso${comNome(nome)}! 🥹🤎 Já vou contar para ${quem}.`,
+    // Pergunta aqui pediria uma resposta que a pesquisa não vai ler.
+    serve(acolhimento) && !acolhimento.includes("?")
+      ? acolhimento
+      : `Que alegria ler isso${comNome(nome)}! 🥹🤎 Já vou contar para ${quem}. Muito obrigada pelo carinho!`,
     ...(pedeAvaliacao
       ? [
-          "*Posso te pedir uma ajudinha?* Muita gente com cabelo cacheado tem medo de errar na escolha do salão, e é lendo a experiência de quem já veio que elas criam coragem.",
-          `Se você puder colocar uma avaliação de *5 estrelas* no Google e contar como foi a *sua experiência*, vai ajudar outras mulheres e a gente também. Leva um minutinho:\n${LINKS[numero]}`,
+          `${
+            serve(convite)
+              ? convite
+              : "Posso te pedir uma ajudinha? Muita gente com cabelo cacheado tem medo de errar na escolha do salão, e é lendo a experiência de quem já veio que elas criam coragem."
+          }\n\nÉ só tocar aqui, deixar as suas *5 estrelas* e contar como foi:\n${LINKS[numero]}`,
         ]
       : []),
-    "Muito obrigada pelo carinho! 🌷",
-  ].join("\n\n");
+  ];
 }
 
 const textoDaRessalva = (nome: string) =>
@@ -166,15 +194,18 @@ const textoDaRessalva = (nome: string) =>
 
 /** Palavras que quase nunca aparecem num elogio puro. A IA pode errar para o lado do link; isto não deixa. */
 const DENUNCIA_RESSALVA =
-  /\b(mas|porem|so que|entretanto|contudo|no entanto|(uma|que) pena|infelizmente|apesar|exceto|tirando|unica coisa|demor\w*|atras(o|ou|ada|ado|aram)|caro|salgado|nao gostei|nao curti|nao ficou|decepcion\w*|reclam\w*|(nota|dou)( um)? [0-9]([.,]\d+)?(?!\d))\b/;
+  /\b((uma|que) pena|infelizmente|exceto|tirando|unica coisa|demor\w*|atras(o|ou|ada|ado|aram)|caro|salgado|nao gostei|nao curti|nao ficou|decepcion\w*|reclam\w*|(nota|dou)( um)? [0-9]([.,]\d+)?(?!\d))\b/;
+/** Podem abrir uma crítica ou um elogio ("estava com medo, mas amei"): só passam com a segunda leitura. */
+const PODE_SER_RESSALVA = /\b(mas|porem|so que|entretanto|contudo|no entanto|apesar)\b/;
 /** O elogio que usa a palavra da reclamação. */
 const NADA_A_RECLAMAR = /\b(nao (tenho|tem|ha)|nada|sem)( nada)?( a| do que| de que| o que| que| pra| para)? reclamar\b/g;
 
-export function destinoDaResposta(l: Leitura, textos: string[]): "link" | "equipe" | "outro" | "cumprimento" {
+export function destinoDaResposta(l: Leitura, textos: string[]): "link" | "conferir" | "equipe" | "outro" | "cumprimento" {
   if (l.classe === "outro_assunto") return "outro";
   if (l.classe === "so_cumprimento") return "cumprimento";
   const texto = textos.join(" ").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(NADA_A_RECLAMAR, "");
-  return l.classe === "so_elogio" && !DENUNCIA_RESSALVA.test(texto) ? "link" : "equipe";
+  if (l.classe !== "so_elogio" || DENUNCIA_RESSALVA.test(texto)) return "equipe";
+  return PODE_SER_RESSALVA.test(texto) ? "conferir" : "link";
 }
 
 const NOME_DO_MOTIVO: Record<Leitura["motivo"], string> = {
@@ -301,12 +332,17 @@ async function cuidarDaResposta(p: PortasDaPesquisa, l: LinhaDaPesquisa, feito: 
   if (destino === "cumprimento") return p.gravar(l, { visto_ate: ultima.em, motivo: "cumprimento" });
   if (!deDia) return p.gravar(l, { visto_ate: ultima.em, motivo: "noite" });
 
-  if (destino === "link") {
+  const escrita = destino === "equipe" ? null : await p.escrever(l, textos);
+  if (destino === "conferir" && !escrita && idade < ESPERA_DA_IA) return;
+
+  if (escrita ? !escrita.tem_ressalva : destino === "link") {
     const pede = !(await p.jaPediuGoogle(l));
     await p.gravar(l, { status: "elogiou", motivo: null, ...(pede ? { google_em: p.agora().toISOString() } : {}) });
     // A pergunta dela volta à fila ANTES do agradecimento: depois dele, deixaria de ser a última fala.
     if (leitura.pede_algo) await p.soltar(l, "respondendo");
-    const r = await p.enviar(l, "resposta", textoDoElogio(l.nome, l.numero, l.profissionais, pede));
+    const [agradecimento, convite] = textosDoElogio(l.nome, l.numero, l.profissionais, pede, escrita);
+    let r = await p.enviar(l, "resposta", agradecimento!);
+    if (r.ok && convite) r = await p.enviar(l, "convite", convite);
     if (!leitura.pede_algo) await p.soltar(l, "calada");
     if (r.ok) feito.elogios++;
     else feito.falhas++;
@@ -318,6 +354,7 @@ async function cuidarDaResposta(p: PortasDaPesquisa, l: LinhaDaPesquisa, feito: 
     l,
     `Pesquisa de satisfação: ${l.nome || "cliente"} precisa de atenção (${NOME_DO_MOTIVO[leitura.motivo]})`,
     `${leitura.resumo}\n\nAtendida por ${l.profissionais.join(" e ") || "profissional não identificada"} em ${l.dia.slice(8, 10)}/${l.dia.slice(5, 7)}. O link do Google não foi enviado.`,
+    leitura.resumo,
   );
   const r = await p.enviar(l, "resposta", textoDaRessalva(l.nome));
   feito.para_equipe++;

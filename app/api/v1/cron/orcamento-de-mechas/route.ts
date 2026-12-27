@@ -6,6 +6,9 @@
  * antes, na mesma rodada: são elas que dizem quais mensagens sobram para os orçamentos. Se falharem, os
  * orçamentos esperam a próxima, para um "sim" nunca valer para a conversa errada.
  *
+ * Por último saem os avisos: quem foi para atendente e o horário que a rotina não resolveu
+ * (`lib/fresha/avisos-da-gerencia.ts`).
+ *
  * De minuto em minuto. Só age com `ORCAMENTO_DE_MECHAS_PARA`, o WhatsApp da gerência.
  * Auth: Bearer `INTERNAL_CRON_SECRET`.
  */
@@ -17,6 +20,8 @@ import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { env } from "@/lib/env";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
+import { rodarAvisos } from "@/lib/fresha/avisos-da-gerencia";
+import { portasDosAvisos } from "@/lib/fresha/avisos-da-gerencia-portas";
 import { rodarOrdens } from "@/lib/fresha/ordens-do-gerente";
 import { portasDasOrdens } from "@/lib/fresha/ordens-do-gerente-portas";
 import { rodarOrcamentos } from "@/lib/fresha/orcamento-de-mechas";
@@ -60,6 +65,17 @@ async function handle(req: NextRequest): Promise<Response> {
         bypassedRls: true,
         requestId,
         metadata: { ...feito },
+      });
+    }
+    const avisos = await rodarAvisos(portasDosAvisos(admin as never, organizationId, telefone));
+    if (avisos.avisos + avisos.falhas > 0) {
+      await audit({
+        action: "agenda.avisos_da_gerencia_run",
+        organizationId,
+        resourceType: "passagens_de_atendimento",
+        bypassedRls: true,
+        requestId,
+        metadata: { ...avisos },
       });
     }
     return ok(feito, { requestId });

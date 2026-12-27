@@ -13,7 +13,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { env } from "@/lib/env";
-import { rodarConfirmacoes } from "@/lib/fresha/confirmacao-de-horario";
+import { REF_DA_FALHA_DA_CONFIRMACAO, rodarConfirmacoes } from "@/lib/fresha/confirmacao-de-horario";
 import { portasReais } from "@/lib/fresha/confirmacao-de-horario-portas";
 import { canaisDeAtendimento } from "@/lib/fresha/numero-do-salao";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
@@ -24,7 +24,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 const NADA = { lembretes: 0, curtidas: 0, avisos: 0, cancelados: 0, para_equipe: 0 };
-const REF_DA_FALHA = "confirmacao_de_horario";
 
 async function handle(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -70,7 +69,7 @@ async function handle(req: NextRequest): Promise<Response> {
       .from("agent_inbox_items")
       .select("id")
       .eq("organization_id", organizationId)
-      .eq("ref_kind", REF_DA_FALHA)
+      .eq("ref_kind", REF_DA_FALHA_DA_CONFIRMACAO)
       .eq("status", "open")
       .limit(1);
     if (aberto?.length === 0) {
@@ -80,7 +79,7 @@ async function handle(req: NextRequest): Promise<Response> {
         severity: "critical",
         title: "Os lembretes de horário pararam",
         body: "A rotina não conseguiu ler a agenda ou gravar o andamento. Nenhum horário é cancelado enquanto isso. Se continuar, a sessão da Fresha pode ter expirado: avise quem cuida do sistema.",
-        ref_kind: REF_DA_FALHA,
+        ref_kind: REF_DA_FALHA_DA_CONFIRMACAO,
       });
     }
     return fail("internal_error", "A rodada de confirmação foi interrompida.", 502, { requestId });

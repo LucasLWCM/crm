@@ -109,6 +109,8 @@ export interface PortasDasOrdens {
   gravar(ordem: Ordem, campos: Partial<Ordem>): Promise<void>;
   /** O mesmo número também responde os orçamentos de mechas. */
   orcamentos(): Promise<{ perguntas: string[]; aberto: boolean; aConfirmar: boolean }>;
+  /** Um aviso saiu entre essa mensagem nossa e esse instante. */
+  avisoDepoisDe(mensagemId: string | undefined, ate: string): Promise<boolean>;
   ler(texto: string, anterior: Pedido | null): Promise<Pedido | null>;
   /** Os números em que a Ravena atende, e se está ligada em cada um. */
   ravena(): Promise<Pick<CanalDeAtendimento, "numero" | "iaDesligada">[]>;
@@ -435,6 +437,9 @@ export async function rodarOrdens(p: PortasDasOrdens): Promise<ResultadoDasOrden
       if (!aberta || (msg.citada && !emCima) || (msg.curtida && !emCima)) return ignorar();
       if (!msg.citada && orcamento.aConfirmar) {
         return responder("Tem um orçamento e um pedido da agenda esperando a sua resposta. Responda *em cima da mensagem* de qual é, por gentileza 🤎");
+      }
+      if (!msg.citada && (await p.avisoDepoisDe(aberta.previas.at(-1), msg.em))) {
+        return responder("Mandei um aviso depois daquele pedido, e não quero confundir. Se a resposta é para o pedido, responda *em cima da mensagem* dele, por gentileza 🤎");
       }
       if (desiste) {
         await p.gravar(aberta, { status: "cancelada", pedido: null });

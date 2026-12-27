@@ -63,6 +63,8 @@ export interface PortasDoOrcamento {
   gravar(linha: LinhaDoOrcamento, campos: Partial<LinhaDoOrcamento> & { motivo?: string }): Promise<void>;
   /** As mensagens da equipe depois desse instante, da mais antiga para a mais nova. */
   mensagens(depoisDe: string): Promise<MensagemDaEquipe[]>;
+  /** Um aviso saiu entre essa mensagem nossa e esse instante. */
+  avisoDepoisDe(mensagemId: string | undefined, ate: string): Promise<boolean>;
   /** Sempre o mesmo id para a mesma chave: repetir o envio não duplica a mensagem. */
   idPara(linha: { id: string }, chave: string): string;
   falarComEquipe(id: string, texto: string): Promise<boolean>;
@@ -220,6 +222,10 @@ export async function rodarOrcamentos(p: PortasDoOrcamento): Promise<ResultadoDo
       if (possiveis.length > 1) return void (await explicar(QUAL_CLIENTE));
       alvo = possiveis[0];
       if (!alvo) return;
+      // "Ok" para o aviso de uma cliente não pode mandar o orçamento de outra.
+      if (tipo === "sim" && (await p.avisoDepoisDe(alvo.perguntas.at(-1), msg.em))) {
+        return void (await explicar("Mandei um aviso depois desse orçamento, e não quero confundir. Responda *sim em cima da mensagem* do orçamento para eu enviar, por gentileza 🤎"));
+      }
     }
 
     if (tipo === "dispensa") {

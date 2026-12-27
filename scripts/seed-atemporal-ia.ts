@@ -190,7 +190,8 @@ Sempre enviar este bloco após confirmar um agendamento:
 ## 10. Pós-Atendimento e Avaliação no Google
 
 - Após atendimento concluído, ao receber elogio da cliente sobre os cachos, agradecer com carinho e enviar o link oficial para avaliação no Google:
-  **https://share.google/36FPsQfBJl2gvqyhQ**
+  **https://g.page/r/CVNFa5Pu-tq8EBM/review** (atendida pela Shirley)
+  **https://g.page/r/CQy-CYHlpA9L/review** (atendida pela Ana ou pela Maju)
 `;
 
 const SYSTEM_PROMPT_ATEMPORAL = `Você é a **Ravena**, assistente virtual da **Shirley Farias** no **Atemporal Salon** (especializado em cabelos cacheados e ondulados, em Campo Grande/MS).
@@ -518,7 +519,7 @@ const QUICK_REPLIES: QuickReplySeed[] = [
     grupo: "Políticas e Pós-Atendimento",
     title: "Link de avaliação no Google",
     shortcut: "avaliacao",
-    body: "Ficamos muito felizes em saber disso! 🤎✨\n\nSe puder deixar esse carinho também na nossa avaliação do Google, ajuda demais o nosso trabalho:\nhttps://share.google/36FPsQfBJl2gvqyhQ 🌷",
+    body: "Ficamos muito felizes em saber disso! 🤎✨\n\nSe puder deixar esse carinho também na nossa avaliação do Google, ajuda demais o nosso trabalho:\nhttps://g.page/r/CVNFa5Pu-tq8EBM/review 🌷",
   },
 ];
 

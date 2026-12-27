@@ -15,7 +15,7 @@ let ultimaColheita = "";
 
 export function portasDoOrcamento(admin: SupabaseClient, organizationId: string, telefoneDaEquipe: string): PortasDoOrcamento {
   const tabela = () => admin.from("orcamentos_de_mechas");
-  const { canal, enviar, mensagens } = whatsappDaGerencia(admin, organizationId, telefoneDaEquipe);
+  const { canal, enviar, mensagens, avisoDepoisDe } = whatsappDaGerencia(admin, organizationId, telefoneDaEquipe);
 
   const portas: PortasDoOrcamento = {
     agora: () => new Date(),
@@ -74,6 +74,7 @@ export function portasDoOrcamento(admin: SupabaseClient, organizationId: string,
       // O mesmo número manda ordens sobre a agenda. Só é do orçamento o que a rotina das ordens já leu e deixou passar.
       return todas.filter((m) => (vistas.has(m.id) ? vistas.get(m.id) === "ignorada" : Date.now() - Date.parse(m.em) > JANELA_DAS_ORDENS_MS));
     },
+    avisoDepoisDe,
     idPara: (linha, chave) => idDaOcorrencia(linha.id, chave),
     falarComEquipe: async (id, texto) => (await enviar(id, "shirley", telefoneDaEquipe, null, texto)).ok,
     falarComCliente: async (linha, teste, texto) => {

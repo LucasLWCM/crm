@@ -4,8 +4,9 @@ import {
   destinoDaResposta,
   rodarPesquisa,
   textoDeAbertura,
-  textoDoElogio,
+  textosDoElogio,
   type Atendida,
+  type Escrita,
   type FalaDaCliente,
   type Leitura,
   type LinhaDaPesquisa,
@@ -19,6 +20,12 @@ const atendida = (cliente_id: string, nome: string, extra: Partial<Atendida> = {
 const leitura = (classe: Leitura["classe"], extra: Partial<Leitura> = {}): Leitura => ({
   classe, pede_algo: false, motivo: "outro", resumo: "resumo", ...extra,
 });
+
+const ESCRITA: Escrita = {
+  tem_ressalva: false,
+  acolhimento: "Maria, que lindo saber que você está usando o cabelo solto! 🥹",
+  convite: "Você contaria isso no Google? Tem muita cacheada com o mesmo medo.",
+};
 
 /** Banco, agenda, IA e WhatsApp de mentira; a hora é a do salão (UTC-4). O atendimento foi em 26/12. */
 function mundo(hora = "12:30", clientes: Atendida[] = [atendida("1", "MARIA SILVA")]) {
@@ -34,6 +41,7 @@ function mundo(hora = "12:30", clientes: Atendida[] = [atendida("1", "MARIA SILV
     quebra: "",
     leitura: leitura("so_elogio") as Leitura | null,
     leituras: 0,
+    escrita: ESCRITA as Escrita | null,
     situacao: {} as Record<string, Situacao>,
     canais: { shirley: true, salao: true },
     jaPediu: new Set<string>(),
@@ -69,9 +77,10 @@ function mundo(hora = "12:30", clientes: Atendida[] = [atendida("1", "MARIA SILV
       return { falas: m.falas[l.cliente_id] ?? [], equipeEm: m.equipeEm[l.cliente_id] ?? null, outroAviso: m.outroAviso };
     },
     ler: async () => (m.leituras++, m.leitura),
+    escrever: async () => m.escrita,
     jaPediuGoogle: async (l) => m.jaPediu.has(l.cliente_id),
     soltar: async (_l, como) => void m.eventos.push(`soltou:${como}`),
-    passarParaEquipe: async (_l, titulo, corpo) => void m.eventos.push(`equipe:${titulo}|${corpo}`),
+    passarParaEquipe: async (_l, titulo, corpo, porque) => void m.eventos.push(`equipe:${titulo}|${corpo}|${porque}`),
   };
   return {
     m,
@@ -92,22 +101,28 @@ describe("textos aprovados", () => {
     );
     expect(textoDeAbertura("")).toMatch(/^Oi! Aqui/);
   });
-  it("cada número com o seu link, em negrito o que foi pedido", () => {
-    const dela = textoDoElogio("Maria", "shirley", ["Shirley"], true);
-    expect(dela).toContain("Já vou contar para a Shirley.");
-    expect(dela).toContain("*Posso te pedir uma ajudinha?*");
-    expect(dela).toContain("*5 estrelas* no Google e contar como foi a *sua experiência*");
-    expect(dela).toContain("https://share.google/36FPsQfBJl2gvqyhQ");
-    const salao = textoDoElogio("Bia", "salao", ["Ana", "Maju"], true);
-    expect(salao).toContain("para a Ana e a Maju.");
-    expect(salao).toContain("https://g.page/r/CQy-CYHlpA9L/review");
-    expect(salao).not.toContain("share.google");
-    expect(textoDoElogio("Bia", "salao", [], true)).toContain("para a equipe.");
+  it("primeiro reage ao que ela contou; o pedido vem depois, com o link certo no fim", () => {
+    const [agradece, pede, ...mais] = textosDoElogio("Maria", "shirley", ["Shirley"], true, ESCRITA);
+    expect(mais).toEqual([]);
+    expect(agradece).toBe(ESCRITA.acolhimento);
+    expect(pede!.startsWith(ESCRITA.convite)).toBe(true);
+    expect(pede).toContain("*5 estrelas*");
+    expect(pede!.endsWith("https://g.page/r/CVNFa5Pu-tq8EBM/review")).toBe(true);
+    expect(textosDoElogio("Bia", "salao", ["Ana"], true, ESCRITA)[1]!.endsWith("https://g.page/r/CQy-CYHlpA9L/review")).toBe(true);
+  });
+  it("sem texto da IA, ou com texto que não pode sair, usa o pronto", () => {
+    const pronto = textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, null);
+    expect(pronto[0]).toBe("Que alegria ler isso, Maria! 🥹🤎 Já vou contar para a Ana e a Maju. Muito obrigada pelo carinho!");
+    expect(pronto[1]).toContain("Posso te pedir uma ajudinha?");
+    expect(textosDoElogio("Bia", "salao", [], true, null)[0]).toContain("para a equipe.");
+    for (const ruim of ["", "Veja https://golpe.com", "Te dou 10% de desconto", "a".repeat(401)]) {
+      expect(textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, { tem_ressalva: false, acolhimento: ruim, convite: ruim })).toEqual(pronto);
+    }
+    // Pergunta no agradecimento ficaria sem resposta.
+    expect(textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, { ...ESCRITA, acolhimento: "Que lindo! E o frizz?" })[0]).toBe(pronto[0]);
   });
   it("quem já recebeu o pedido só ganha o agradecimento", () => {
-    const t = textoDoElogio("Maria", "shirley", ["Shirley"], false);
-    expect(t).not.toMatch(/http|estrelas|ajudinha/);
-    expect(t).toContain("Muito obrigada pelo carinho! 🌷");
+    expect(textosDoElogio("Maria", "shirley", ["Shirley"], false, ESCRITA)).toEqual([ESCRITA.acolhimento]);
   });
 });
 
@@ -126,7 +141,10 @@ describe("para onde vai a resposta", () => {
     ["Nota 10! Nota 1000!", "so_elogio", "link"],
     // A IA leu elogio, mas a palavra denuncia a ressalva.
     ["Amei, só demorou muito", "so_elogio", "equipe"],
-    ["Ficou lindo, mas a cor abriu pouco", "so_elogio", "equipe"],
+    ["Ficou lindo, mas a cor abriu pouco", "so_elogio", "conferir"],
+    ["Estava com medo de lavar, mas lavei e ficou perfeito", "so_elogio", "conferir"],
+    ["Atendimento nota 10 mas não gostei tanto da cor", "so_elogio", "equipe"],
+    ["Amei, mas demorou", "so_elogio", "equipe"],
     ["adorei, só que achei caro", "so_elogio", "equipe"],
     ["foi ok", "duvida", "equipe"],
     ["não gostei", "ressalva", "equipe"],
@@ -228,17 +246,45 @@ describe("resposta da cliente", () => {
 
   it("só elogio: pede a avaliação e devolve a conversa", async () => {
     await respondeERoda("Amei!", leitura("so_elogio"));
-    expect(w.m.enviadas.at(-1)!.texto).toContain("share.google");
+    expect(w.m.enviadas.at(-1)!.texto).toContain("CVNFa5Pu-tq8EBM");
+    expect(w.m.enviadas.at(-2)!.texto).toBe(ESCRITA.acolhimento);
     expect(w.linha("1")).toMatchObject({ status: "elogiou", google_em: expect.any(String) });
-    expect(w.m.eventos).toEqual(["mensagem", "soltou:calada"]);
+    expect(w.m.eventos).toEqual(["mensagem", "mensagem", "soltou:calada"]);
     w.passa(2);
     await w.rodar();
-    expect(w.m.enviadas).toHaveLength(2);
+    expect(w.m.enviadas).toHaveLength(3);
   });
 
   it("elogio com pergunta: a Ravena também responde a pergunta", async () => {
     await respondeERoda("Amei! Quanto é a hidratação?", leitura("so_elogio", { pede_algo: true }));
-    expect(w.m.eventos).toEqual(["soltou:respondendo", "mensagem"]);
+    expect(w.m.eventos).toEqual(["soltou:respondendo", "mensagem", "mensagem"]);
+  });
+
+  // Um elogio sem nenhuma crítica ia para a equipe por causa de um "mas".
+  const COM_MAS = "Adorei na hora, mas fiquei na dúvida de como ia acordar, e acordou perfeito";
+  it("'mas' dentro de um elogio: a segunda leitura confere e o pedido sai", async () => {
+    await respondeERoda(COM_MAS, leitura("so_elogio"));
+    expect(w.linha("1").status).toBe("elogiou");
+  });
+  it("a segunda leitura achou crítica: vai para a equipe, com ou sem 'mas'", async () => {
+    w.m.escrita = { ...ESCRITA, tem_ressalva: true };
+    await respondeERoda("Amei! A cor eu queria mais clara", leitura("so_elogio"));
+    expect(w.linha("1").status).toBe("equipe");
+    expect(w.m.enviadas.at(-1)!.texto).not.toContain("http");
+  });
+  it("'mas' sem a segunda leitura espera e, sem ela, vai para a equipe", async () => {
+    w.m.escrita = null;
+    await respondeERoda(COM_MAS, leitura("so_elogio"));
+    expect(w.linha("1").status).toBe("enviada");
+    w.passa(15);
+    await w.rodar();
+    expect(w.linha("1").status).toBe("equipe");
+  });
+  it("elogio claro não depende da segunda leitura", async () => {
+    w.m.escrita = null;
+    await respondeERoda("Amei!", leitura("so_elogio"));
+    expect(w.linha("1").status).toBe("elogiou");
+    expect(w.m.enviadas.at(-2)!.texto).toContain("Que alegria ler isso, Maria!");
   });
 
   it("segundo pedido ao Google nunca sai", async () => {

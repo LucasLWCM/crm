@@ -43,6 +43,7 @@ function mundo(hora = "10:00") {
     ravena: [{ numero: "shirley" as const, iaDesligada: false }, { numero: "salao" as const, iaDesligada: false }],
     pendentes: 0,
     ravenaFora: false,
+    avisoNoMeio: false,
   };
   let n = 0;
   const enviados = new Set<string>();
@@ -62,6 +63,7 @@ function mundo(hora = "10:00") {
     abertas: async () => m.ordens.filter((o) => ["incompleta", "a_confirmar", "executando", "aguardando"].includes(o.status)),
     gravar: async (o, campos) => void Object.assign(o, campos),
     orcamentos: async () => m.orcamento,
+    avisoDepoisDe: async () => m.avisoNoMeio,
     ler: async (texto, anterior) => {
       m.leituras.push({ texto, anterior });
       const r = m.ia.shift();
@@ -270,6 +272,17 @@ describe("desmarcar", () => {
     expect(m.ordens.at(-1)!.tipo).toBe("resposta");
     await diz("sim", undefined, { citada: "P1" });
     expect(m.clientes).toEqual([]);
+    await diz("sim", undefined, { citada: m.ordens[0]!.previas.at(-1)! });
+    expect(m.clientes).toHaveLength(3);
+  });
+
+  it("um aviso saiu depois da prévia: o ok solto não desmarca ninguém; em cima dela, desmarca", async () => {
+    const { m, diz, ultima } = mundo();
+    await diz("desmarque a tarde", TARDE);
+    m.avisoNoMeio = true;
+    await diz("ok");
+    expect(ultima().texto).toContain("em cima da mensagem");
+    expect([m.clientes.length, m.ordens[0]!.status]).toEqual([0, "a_confirmar"]);
     await diz("sim", undefined, { citada: m.ordens[0]!.previas.at(-1)! });
     expect(m.clientes).toHaveLength(3);
   });

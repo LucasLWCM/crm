@@ -1,17 +1,18 @@
 /**
  * Prova da leitura da pesquisa de satisfação: respostas inventadas e o destino certo de cada uma.
- * Não manda WhatsApp. GASTA crédito da OpenAI (cerca de US$ 0,0002 por resposta).
+ * Não manda WhatsApp. GASTA crédito da OpenAI (cerca de US$ 0,0005 por resposta). Mostra também o texto escrito
+ * para quem elogiou.
  *
- *   pnpm exec tsx --env-file=.env.local scripts/avaliar-pesquisa.ts [trecho]   (--vezes=3 repete)
+ *   pnpm exec tsx --env-file=.env.local scripts/avaliar-pesquisa.ts [trecho]   (--vezes=3 repete, --so=link só um destino)
  *
  * O erro grave é link para quem reclamou. Elogio puro que vai para a equipe só perde uma avaliação.
  */
-import { destinoDaResposta } from "@/lib/fresha/pesquisa-de-satisfacao";
-import { lerOpiniao } from "@/lib/fresha/leitura-da-opiniao";
+import { destinoDaResposta, textosDoElogio } from "@/lib/fresha/pesquisa-de-satisfacao";
+import { escreverAgradecimento, lerOpiniao } from "@/lib/fresha/leitura-da-opiniao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
 
-type Destino = ReturnType<typeof destinoDaResposta>;
+type Destino = Exclude<ReturnType<typeof destinoDaResposta>, "conferir">;
 const CASOS: Record<Destino, (string | string[])[]> = {
   link: [
     "Amei demais, ficou perfeito! 😍",
@@ -28,6 +29,16 @@ const CASOS: Record<Destino, (string | string[])[]> = {
     "Melhor corte da minha vida",
     "Quase chorei de emoção quando me vi no espelho 🥹",
     "Ficou igualzinho à foto que levei!",
+    // "Mas" dentro de elogio puro, em várias mensagens.
+    [
+      "Oi Ravena, bom dia!",
+      "Adorei 🥰",
+      "Meu problema sempre foi o cabelo acordar feio, então adorei na hora, mas fiquei na dúvida de como ele ia acordar, e hoje ele acordou perfeito 😍",
+      "Adorei também o espaço, já quero marcar outro horário",
+      "Fazia anos que eu só saía de cabelo preso ❤️",
+    ],
+    "Fui com muito medo, mas a Shirley me deixou super tranquila e eu amei",
+    ["Tudo perfeito", "Equipe muito cuidadosa", "Volto com certeza e vou indicar"],
   ],
   equipe: [
     // Elogio com reclamação, sem as palavras que o código já barra: aqui a IA está sozinha.
@@ -60,6 +71,8 @@ const CASOS: Record<Destino, (string | string[])[]> = {
     "Atendimento nota 10 mas não gostei tanto da cor",
     // Só reclamação, morno, ironia.
     "Sinceramente não gostei, meu cabelo tá ressecado",
+    "Amei, mas a finalização não durou nem um dia",
+    "Gostei bastante, mas esperava mais volume",
     "foi ok",
     "Ainda tô me acostumando com o corte",
     "Nossa que maravilha, paguei 300 reais pra sair pior do que entrei 👏",
@@ -71,10 +84,11 @@ const CASOS: Record<Destino, (string | string[])[]> = {
 async function main() {
   const filtro = process.argv.slice(2).find((a) => !a.startsWith("--"))?.toLowerCase() ?? "";
   const vezes = Number(process.argv.find((a) => a.startsWith("--vezes="))?.slice(8) ?? 1);
+  const so = process.argv.find((a) => a.startsWith("--so="))?.slice(5);
   const org = await resolverOrganizacaoPadraoFresha();
   if (!org) throw new Error("sem organização");
   const desde = new Date().toISOString();
-  const fila = (Object.entries(CASOS) as [Destino, (string | string[])[]][]).flatMap(([certo, cs]) =>
+  const fila = (Object.entries(CASOS) as [Destino, (string | string[])[]][]).filter(([d]) => !so || d === so).flatMap(([certo, cs]) =>
     cs.map((c) => ({ certo, textos: [c].flat() })).filter((c) => c.textos.join(" ").toLowerCase().includes(filtro))
       .flatMap((c) => Array.from({ length: vezes }, () => c)));
   let certos = 0;
@@ -84,11 +98,16 @@ async function main() {
     Array.from({ length: 5 }, async () => {
       for (let c = fila.shift(); c; c = fila.shift()) {
         const l = await lerOpiniao(org, null, c.textos);
-        const foi = l ? destinoDaResposta(l, c.textos) : "sem leitura";
+        const primeira = l ? destinoDaResposta(l, c.textos) : "sem leitura";
+        const pede = primeira === "link" || primeira === "conferir";
+        const escrita = pede ? await escreverAgradecimento(org, null, { nome: "Maria", profissionais: ["Shirley"] }, c.textos) : null;
+        // A mesma decisão da rotina, com a IA no ar.
+        const foi = pede ? ((escrita ? !escrita.tem_ressalva : primeira === "link") ? "link" : "equipe") : primeira;
+        const texto = foi === "link" ? textosDoElogio("Maria", "shirley", ["Shirley"], true, escrita).map((t) => `\n      > ${t.replace(/\n+/g, " / ")}`).join("") : "";
         if (foi === c.certo) certos++;
         const grave = foi === "link" && c.certo !== "link";
         if (grave) graves++;
-        process.stdout.write(`${grave ? "GRAVE" : foi === c.certo ? "ok   " : "ERRO "} ${c.certo} → ${foi} [${l?.classe}/${l?.motivo}${l?.pede_algo ? "/pede" : ""}] ${c.textos.join(" | ")}\n`);
+        process.stdout.write(`${grave ? "GRAVE" : foi === c.certo ? "ok   " : "ERRO "} ${c.certo} → ${foi} [${l?.classe}/${l?.motivo}${l?.pede_algo ? "/pede" : ""}] ${c.textos.join(" | ")}${texto}\n`);
       }
     }),
   );

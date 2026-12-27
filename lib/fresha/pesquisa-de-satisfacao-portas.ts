@@ -6,11 +6,12 @@ import { ehContatoInterno, lerTagsInternas } from "@/lib/contacts/tags-internas"
 import { PRAZO_DO_SILENCIO_MS } from "@/lib/escalacao/atendimento-manual";
 import { SENT_VIA_DA_EQUIPE, TIPOS_QUE_NAO_SAO_FALA_FILTRO } from "@/lib/escalacao/devolucao-ao-rodizio";
 import { agendarRetomadaAoDevolver, createSupabaseRetomadaAoDevolverDb } from "@/lib/escalacao/retomada-ao-devolver";
+import { registrarPassagem } from "@/lib/escalacao/passagem";
 import { idDaPausa } from "@/lib/escalacao/retomada-da-pausa";
 import { logger } from "@/lib/logger";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 
-import { lerOpiniao } from "./leitura-da-opiniao";
+import { escreverAgradecimento, lerOpiniao } from "./leitura-da-opiniao";
 import { canaisDeAtendimento, type NumeroDeAtendimento } from "./numero-do-salao";
 import type { Atendida, LinhaDaPesquisa, PortasDaPesquisa } from "./pesquisa-de-satisfacao";
 import { fetchFreshaJson } from "./sync-catalogo";
@@ -255,6 +256,8 @@ export function portasDaPesquisa(admin: SupabaseClient, organizationId: string):
 
     ler: (l, textos) => lerOpiniao(organizationId, (l as Linha).conversation_id, textos),
 
+    escrever: (l, textos) => escreverAgradecimento(organizationId, (l as Linha).conversation_id, l, textos),
+
     jaPediuGoogle: async (l) => {
       const linha = l as Linha;
       const contatos = linha.contact_id ? await idsDoContatoEGemeos(admin, organizationId, linha.contact_id) : [];
@@ -284,7 +287,7 @@ export function portasDaPesquisa(admin: SupabaseClient, organizationId: string):
       });
     },
 
-    passarParaEquipe: async (l, titulo, corpo) => {
+    passarParaEquipe: async (l, titulo, corpo, porque) => {
       const linha = l as Linha;
       const agora = new Date().toISOString();
       // O mesmo estado de toda passagem: é ele que põe a etiqueta "Atendente" no WhatsApp.
@@ -302,6 +305,18 @@ export function portasDaPesquisa(admin: SupabaseClient, organizationId: string):
       };
       if (linha.conversation_id) {
         lido(await admin.from("conversations").update(passagem).eq("organization_id", organizationId).eq("id", linha.conversation_id));
+        // É desta linha que saem o cartão da conversa e o aviso à gerência.
+        const r = await registrarPassagem(admin as never, {
+          organizationId,
+          contactId: linha.contact_id!,
+          conversationId: linha.conversation_id,
+          motor: "crm",
+          origem: "sentimento",
+          motivoCodigo: "low_sentiment",
+          briefing: { body: corpo, title: null, notes: null, content: porque, tentativas: [] },
+          aviso: { avisado: true },
+        });
+        if (!r.gravada) logger.warn("[pesquisa-de-satisfacao] passagem não registrada", { linha: linha.id, erro: r.erro });
       }
       lido(
         await admin.from("agent_inbox_items").insert({

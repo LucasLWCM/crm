@@ -5,6 +5,7 @@ import { encontrarContatoPorTelefone, idsDoContatoEGemeos } from "@/lib/channels
 import { logger } from "@/lib/logger";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 
+import { MARCA_DO_AVISO } from "./avisos-da-gerencia";
 import { curtidaPositiva } from "./confirmacao-de-horario";
 import { canaisDeAtendimento, type NumeroDeAtendimento } from "./numero-do-salao";
 import type { MensagemDaEquipe } from "./orcamento-de-mechas";
@@ -79,5 +80,27 @@ export function whatsappDaGerencia(admin: SupabaseClient, organizationId: string
     });
   };
 
-  return { canal, enviar, mensagens };
+  /** Saiu algum aviso entre essa mensagem nossa e esse instante? Então um "ok" solto pode ser sobre ele. */
+  const avisoDepoisDe = async (mensagemId: string | undefined, ate: string): Promise<boolean> => {
+    if (!mensagemId) return false;
+    const nossa = lido(
+      await admin.from("messages").select("created_at, conversation_id").eq("organization_id", organizationId).eq("id", mensagemId).maybeSingle(),
+    );
+    if (!nossa) return false;
+    const avisos = lido(
+      await admin
+        .from("messages")
+        .select("id")
+        .eq("organization_id", organizationId)
+        .eq("conversation_id", nossa.conversation_id as string)
+        .eq("direction", "outbound")
+        .like("body", `${MARCA_DO_AVISO}%`)
+        .gt("created_at", nossa.created_at as string)
+        .lt("created_at", ate)
+        .limit(1),
+    );
+    return (avisos ?? []).length > 0;
+  };
+
+  return { canal, enviar, mensagens, avisoDepoisDe };
 }

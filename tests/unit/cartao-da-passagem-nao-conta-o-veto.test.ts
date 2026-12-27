@@ -281,13 +281,11 @@ describe("cartao-da-passagem-nao-conta-o-veto", () => {
       "utf-8",
     );
 
-    // A seção existe, mostra a frase e o código, e diz que o cliente não recebeu.
-    expect(cartao).toContain("envios.vetos");
-    expect(cartao).toContain("{veto.codigo}");
+    // Numa linha só: a frase barrada, dita como barrada. As tentativas não aparecem mais no cartão,
+    // então não há como lê-las como já ditas (#6093).
+    expect(cartao).toContain("enviosDoTurno?.vetos");
     expect(cartao).toContain("Barrado antes do envio");
-    // As tentativas barradas aparecem como tentativa, não como já dito: o
-    // componente tem de desenhar a lista `tentativasBarradas` (#6093).
-    expect(cartao).toContain("cartao.tentativasBarradas");
+    expect(cartao).not.toContain("tentativas");
     // Sem ligação na rota, `envios_do_turno` nunca chega e a seção nunca aparece.
     expect(rota).toContain("ferramentasDoTurnoDaPassagem");
     expect(rota).toContain("agent_turn_traces");
