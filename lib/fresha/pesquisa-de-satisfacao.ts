@@ -74,7 +74,6 @@ export interface Escrita {
   /** A segunda leitura achou uma crítica que a primeira deixou passar. */
   tem_ressalva: boolean;
   acolhimento: string;
-  convite: string;
 }
 
 export interface FalaDaCliente {
@@ -160,9 +159,11 @@ export const textoDeAbertura = (nome: string) =>
 /** Texto de IA que não pode chegar à cliente: link, número (preço, hora, nota) ou tamanho de textão. */
 const serve = (t: string) => t.length > 0 && t.length <= 400 && !/\d|https?:|www\.|\.com|g\.page/i.test(t);
 
-/** Fixo, fora da IA: todo pedido sai com as estrelas e o porquê em destaque. */
-const PEDIDO_EM_DESTAQUE =
-  "⭐ *Deixe as suas 5 estrelas e conte o que achou!*\nIsso ajuda muito a gente e ajuda outras pessoas também 🤎";
+/** Texto do Lucas, igual para todas: conversa, e não anúncio. O pessoal vem na mensagem anterior. */
+const PEDIDO_DE_AVALIACAO = [
+  "Posso te pedir uma coisinha? Você pode relatar lá no Google essa experiência que você teve e me contou aqui?",
+  "Se puder deixar as suas *5 estrelas* ⭐ e *contar o que achou*, vai nos ajudar muito, e vai ajudar outras pessoas também 🤎",
+].join("\n\n");
 
 /** Uma ou duas mensagens: o agradecimento e, depois, o pedido de avaliação com o link no fim. */
 export function textosDoElogio(
@@ -174,21 +175,12 @@ export function textosDoElogio(
 ): string[] {
   const quem = profissionais.length > 0 ? profissionais.map((p) => `a ${p}`).join(" e ") : "a equipe";
   const acolhimento = escrita?.acolhimento.trim() ?? "";
-  const convite = escrita?.convite.trim() ?? "";
   return [
     // Pergunta aqui pediria uma resposta que a pesquisa não vai ler.
     serve(acolhimento) && !acolhimento.includes("?")
       ? acolhimento
       : `Que alegria ler isso${comNome(nome)}! 🥹🤎 Já vou contar para ${quem}. Muito obrigada pelo carinho!`,
-    ...(pedeAvaliacao
-      ? [
-          `${
-            serve(convite)
-              ? convite
-              : "Posso te pedir uma ajudinha? Muita gente com cabelo cacheado tem medo de errar na escolha do salão, e é lendo a experiência de quem já veio que elas criam coragem."
-          }\n\n${PEDIDO_EM_DESTAQUE}\n\n${LINKS[numero]}`,
-        ]
-      : []),
+    ...(pedeAvaliacao ? [`${PEDIDO_DE_AVALIACAO}\n\n${LINKS[numero]}`] : []),
   ];
 }
 

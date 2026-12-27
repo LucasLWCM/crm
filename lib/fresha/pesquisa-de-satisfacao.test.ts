@@ -24,7 +24,6 @@ const leitura = (classe: Leitura["classe"], extra: Partial<Leitura> = {}): Leitu
 const ESCRITA: Escrita = {
   tem_ressalva: false,
   acolhimento: "Maria, que lindo saber que você está usando o cabelo solto! 🥹",
-  convite: "Você contaria isso no Google? Tem muita cacheada com o mesmo medo.",
 };
 
 /** Banco, agenda, IA e WhatsApp de mentira; a hora é a do salão (UTC-4). O atendimento foi em 26/12. */
@@ -105,19 +104,18 @@ describe("textos aprovados", () => {
     const [agradece, pede, ...mais] = textosDoElogio("Maria", "shirley", ["Shirley"], true, ESCRITA);
     expect(mais).toEqual([]);
     expect(agradece).toBe(ESCRITA.acolhimento);
-    expect(pede!.startsWith(ESCRITA.convite)).toBe(true);
-    expect(pede).toContain("*Deixe as suas 5 estrelas e conte o que achou!*\nIsso ajuda muito a gente e ajuda outras pessoas também");
+    expect(pede).toContain("Você pode relatar lá no Google essa experiência que você teve e me contou aqui?");
+    expect(pede).toContain("*5 estrelas* ⭐ e *contar o que achou*, vai nos ajudar muito, e vai ajudar outras pessoas também");
     expect(pede!.endsWith("https://g.page/r/CVNFa5Pu-tq8EBM/review")).toBe(true);
     expect(textosDoElogio("Bia", "salao", ["Ana"], true, ESCRITA)[1]!.endsWith("https://g.page/r/CQy-CYHlpA9L/review")).toBe(true);
   });
   it("sem texto da IA, ou com texto que não pode sair, usa o pronto", () => {
     const pronto = textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, null);
     expect(pronto[0]).toBe("Que alegria ler isso, Maria! 🥹🤎 Já vou contar para a Ana e a Maju. Muito obrigada pelo carinho!");
-    expect(pronto[1]).toContain("Posso te pedir uma ajudinha?");
-    expect(pronto[1]).toContain("*Deixe as suas 5 estrelas e conte o que achou!*");
+    expect(pronto[1]).toContain("Posso te pedir uma coisinha?");
     expect(textosDoElogio("Bia", "salao", [], true, null)[0]).toContain("para a equipe.");
     for (const ruim of ["", "Veja https://golpe.com", "Te dou 10% de desconto", "a".repeat(401)]) {
-      expect(textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, { tem_ressalva: false, acolhimento: ruim, convite: ruim })).toEqual(pronto);
+      expect(textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, { tem_ressalva: false, acolhimento: ruim })).toEqual(pronto);
     }
     // Pergunta no agradecimento ficaria sem resposta.
     expect(textosDoElogio("Maria", "salao", ["Ana", "Maju"], true, { ...ESCRITA, acolhimento: "Que lindo! E o frizz?" })[0]).toBe(pronto[0]);
