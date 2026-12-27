@@ -56,7 +56,7 @@ convite: a mensagem seguinte, em que você pede o favor de ela contar isso no Go
 - Uma ou duas frases curtas, no tom de quem pede um favor a alguém querido: "posso te pedir uma coisinha?", "você faria isso por mim?", "conta isso lá no Google pra gente?".
 - Use o detalhe DELA no pedido, e não uma frase que serviria para qualquer cliente. Se ela contou dos elogios no trabalho, peça para contar dos elogios; se tinha medo, lembre que tem muita cacheada com esse mesmo medo; se só disse que gostou, peça de um jeito simples.
 - Não use "seu relato pode ajudar outras cacheadas" nem "se sentirem mais seguras": é texto de folheto.
-- Não agradeça de novo e não diga "clique no link": a linha com o link vem logo depois.
+- Não agradeça de novo, não fale de estrelas nem de que isso ajuda, e não diga "clique no link": essas linhas vêm logo depois.
 
 Nos dois textos: português do Brasil, no máximo um emoji em cada (🤎 🥹 ✨ 🌷), sem travessão, sem negrito, sem números, sem link, sem promessa, sem desconto. Evite frase pronta como "que maravilha" e "ficamos felizes com o seu feedback".`;
 

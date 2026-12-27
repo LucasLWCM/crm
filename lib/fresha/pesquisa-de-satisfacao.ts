@@ -160,6 +160,10 @@ export const textoDeAbertura = (nome: string) =>
 /** Texto de IA que não pode chegar à cliente: link, número (preço, hora, nota) ou tamanho de textão. */
 const serve = (t: string) => t.length > 0 && t.length <= 400 && !/\d|https?:|www\.|\.com|g\.page/i.test(t);
 
+/** Fixo, fora da IA: todo pedido sai com as estrelas e o porquê em destaque. */
+const PEDIDO_EM_DESTAQUE =
+  "⭐ *Deixe as suas 5 estrelas e conte o que achou!*\nIsso ajuda muito a gente e ajuda outras pessoas também 🤎";
+
 /** Uma ou duas mensagens: o agradecimento e, depois, o pedido de avaliação com o link no fim. */
 export function textosDoElogio(
   nome: string,
@@ -182,7 +186,7 @@ export function textosDoElogio(
             serve(convite)
               ? convite
               : "Posso te pedir uma ajudinha? Muita gente com cabelo cacheado tem medo de errar na escolha do salão, e é lendo a experiência de quem já veio que elas criam coragem."
-          }\n\nÉ só tocar aqui, deixar as suas *5 estrelas* e contar como foi:\n${LINKS[numero]}`,
+          }\n\n${PEDIDO_EM_DESTAQUE}\n\n${LINKS[numero]}`,
         ]
       : []),
   ];
