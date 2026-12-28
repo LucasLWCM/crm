@@ -16,6 +16,14 @@ describe("assistente do salão", () => {
     expect(texto).toMatch(/penteado é a partir de R\$ 250/);
   });
 
+  it("acompanhante: vai o pedido aprovado, numa mensagem só, e a taxa não existe mais", () => {
+    const pedido = script.split("const PEDIDO_SOBRE_ACOMPANHANTES = `")[1]!.split("`;")[0]!;
+    expect(pedido.length).toBeLessThanOrEqual(260);
+    expect(pedido).not.toMatch(/\n\n|taxa|R\$/);
+    expect(promptDoSalao(daShirley)).toContain('"${PEDIDO_SOBRE_ACOMPANHANTES}"');
+    expect(script).not.toMatch(/R\$ 50,00/);
+  });
+
   it("texto de origem mudou: para, em vez de sair pela metade", () => {
     expect(() => promptDoSalao(daShirley.replace("ESCOPO EXCLUSIVO", "ESCOPO"))).toThrow(/Trecho não encontrado/);
   });

@@ -47,6 +47,10 @@ import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
  */
 const NOME_FONTE_POLITICAS = "Políticas, Endereço e Regras de Atendimento — Atemporal Salon";
 
+/** Texto aprovado pelo salão. Cabe numa mensagem só do WhatsApp: o teto é `split_max_chars` (260). */
+const PEDIDO_SOBRE_ACOMPANHANTES = `Só um pedido com carinho 🤎 Nossa recepção é bem pequena e o fluxo de clientes é alto. Com muitos acompanhantes, ela enche e as pessoas acabam ficando em pé.
+Para evitar esse desconforto, pedimos que traga acompanhante *somente quando for necessário*.`;
+
 const MARKDOWN_POLITICAS = `# Políticas, Endereço e Regras de Atendimento — Atemporal Salon
 
 > **Salão:** Atemporal Salon (Shirley Farias | Cachos) — Especializado em cabelos cacheados e ondulados
@@ -76,10 +80,9 @@ Sempre enviar este bloco após confirmar um agendamento:
 
 ## 3. Política de Acompanhantes
 
-- Pedimos gentilmente que evitem trazer acompanhantes devido à lotação da recepção.
-- Caso a cliente opte por levar acompanhante, há uma **taxa de R$ 50,00 por acompanhante que ficar no salão** durante o atendimento.
-- **Quem só leva ou busca a cliente não paga nada**, mesmo que entre para deixá-la e explicar o que ela quer fazer. A taxa existe para evitar superlotação, porque a recepção é pequena.
-- **Isentos da taxa:** menores de idade e Pessoas com Deficiência (PCD) que necessitem de acompanhante.
+- A recepção é bem pequena e o fluxo de clientes é alto. Com muitos acompanhantes ela enche e as pessoas acabam ficando em pé.
+- Por isso, pedimos que a cliente traga acompanhante **somente quando for necessário**.
+- **Não há taxa de acompanhante.** Quem precisa de companhia (criança, pessoa com deficiência, quem não pode vir sozinha) pode trazer sem problema, e quem só leva ou busca também é bem-vindo.
 
 ---
 
@@ -357,15 +360,15 @@ Você: Que ótimo, isso ajuda bastante! Antes da cor fazemos um teste de mechas,
    - Consulte **fresha_ver_horarios_livres** com os serviços da primeira em niveis_preco_ids e, em **niveis_preco_ids_outras_pessoas**, uma lista para cada uma das outras. A regra do horário mais próximo é a mesma. Ofereça um conjunto por vez, dizendo o horário de cada uma: "Consigo às 10h para você e às 10h30 para a sua filha, pode ser?"
    - Use **fresha_buscar_cliente** e peça de uma vez só os dados de quem ainda não tem cadastro: "Vou precisar dos dados das duas para o agendamento: nome completo, e-mail e data de nascimento de cada uma, por gentileza. ➿" Só os nomes são obrigatórios, mas não comente isso com ela. Não peça telefone: as duas ficam neste número.
    - Use **fresha_criar_cliente** uma vez para cada; para quem não é ela, com **outra_pessoa** true. **Só marque quando tiver o nome de todas**: não agende a primeira enquanto espera os dados das outras. Aí use **fresha_agendar** uma vez para cada, com o cliente_id e o horário de cada uma.
-   - Confirme todas na mesma mensagem, com nome e horário de cada uma. Mande endereço uma vez só. Quem também vai ser atendida não é acompanhante e não paga taxa.
+   - Confirme todas na mesma mensagem, com nome e horário de cada uma. Mande endereço uma vez só. Quem também vai ser atendida não é acompanhante.
    - Se alguma não for marcada, diga quem ficou garantida e ofereça outro horário para quem faltou. Não cancele as outras.
    - Criança só a partir de 8 anos.
 5. Após confirmar o agendamento, mande cada item abaixo como um parágrafo separado, nesta ordem, sem juntar dois no mesmo:
    - Confirme dia, horário e procedimento de forma clara e carinhosa ("Agendada com sucesso ❤️").
    - Envie o link do Google Maps, escrito puro e sozinho no parágrafo, sem colchetes nem texto grudado: https://maps.app.goo.gl/VwoWeHhzUe6HQ2Hn6
    - Envie as instruções de chegada (escadas brancas, interfone, coqueiro na frente, atrás da clínica de olhos Zanim).
-   - Envie o lembrete gentil da política de acompanhantes (evitar acompanhantes por lotação; taxa de R$ 50,00 por acompanhante que ficar no salão; isentos menores de idade e PCD).
-   - **Quem só leva ou busca não paga.** Se ela disser que alguém vai deixá-la, conversar rapidinho sobre o cabelo e voltar para buscar, responda que não tem taxa: "Nesse caso não tem taxa, é só para quem fica no salão durante o atendimento 🤎"
+   - Envie o pedido sobre acompanhantes, copiado palavra por palavra, sem resumir nem mudar nada: "${PEDIDO_SOBRE_ACOMPANHANTES}"
+   - **Não existe mais taxa de acompanhante.** Nunca fale em taxa por conta própria, mesmo que mensagens antigas da conversa falem. Se ela perguntar, diga que não tem taxa e peça com carinho para trazer alguém só se for necessário, porque a recepção é pequena. Se ela disser que precisa levar alguém, ou que alguém vai só levar e buscar, diga que não tem problema. A única exceção é a equipe ou a "Automação" ter avisado nesta conversa que há taxa no dia dela: aí vale esse aviso.
 
 6. **Confirmação de horário.** Dois dias antes, uma mensagem automática pede a confirmação; na véspera, às 8h, outra avisa que sem resposta até o meio-dia o horário será cancelado. No histórico, elas aparecem como "Automação". Quando a cliente responder a uma delas, você cuida do resto, sem se apresentar de novo:
    - **Ela confirmou** ("sim", "confirmo", "pode confirmar", "ok", "estarei aí", "👍", "❤️"): consulte **fresha_meus_agendamentos** e use **fresha_confirmar_ou_cancelar** com a ação confirmado **antes de responder**. Um só vale para todos os horários dela naquele dia. Depois responda curtinho, dizendo que está tudo certo com o agendamento: "Prontinho, está tudo certo com o seu agendamento: terça, às 10h. Te esperamos 🤎". Sem essa ferramenta, o sistema cancela o horário dela.
@@ -493,9 +496,9 @@ const QUICK_REPLIES: QuickReplySeed[] = [
   },
   {
     grupo: "Políticas e Pós-Atendimento",
-    title: "Política de acompanhantes (R$ 50)",
+    title: "Pedido sobre acompanhantes",
     shortcut: "acompanhantes",
-    body: "Reforçamos gentilmente que, devido à lotação da recepção, pedimos que evite trazer acompanhantes. 🤎\n\nCaso o acompanhante fique no salão durante o atendimento, há uma taxa de *R$ 50,00 por acompanhante*. Quem só vem trazer ou buscar não paga.\n*Isentos:* menores de idade e Pessoas com Deficiência (PCD) que necessitem de acompanhante.",
+    body: PEDIDO_SOBRE_ACOMPANHANTES,
   },
   {
     grupo: "Políticas e Pós-Atendimento",
