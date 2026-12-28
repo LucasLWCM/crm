@@ -24,6 +24,12 @@ describe("assistente do salão", () => {
     expect(script).not.toMatch(/R\$ 50,00/);
   });
 
+  it("pediu mais tarde: a distância mínima vale nos dois números", () => {
+    for (const texto of [daShirley, promptDoSalao(daShirley)]) {
+      expect(texto).toMatch(/pediu mais tarde ou outro horário no mesmo dia[^\n]*1h30 depois[^\n]*1 hora depois/);
+    }
+  });
+
   it("texto de origem mudou: para, em vez de sair pela metade", () => {
     expect(() => promptDoSalao(daShirley.replace("ESCOPO EXCLUSIVO", "ESCOPO"))).toThrow(/Trecho não encontrado/);
   });
