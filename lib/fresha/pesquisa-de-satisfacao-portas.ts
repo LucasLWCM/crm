@@ -263,11 +263,21 @@ export function portasDaPesquisa(admin: SupabaseClient, organizationId: string):
       const contatos = linha.contact_id ? await idsDoContatoEGemeos(admin, organizationId, linha.contact_id) : [];
       const antes = () =>
         tabela().select("id").eq("organization_id", organizationId).not("google_em", "is", null).neq("id", linha.id).limit(1);
-      const [porCadastro, porContato] = await Promise.all([
+      const [porCadastro, porContato, porMensagem] = await Promise.all([
         antes().eq("cliente_id", linha.cliente_id),
         antes().in("contact_id", contatos),
+        // A Ravena e a equipe também pedem, fora da pesquisa.
+        admin
+          .from("messages")
+          .select("id")
+          .eq("organization_id", organizationId)
+          .in("contact_id", contatos)
+          .eq("direction", "outbound")
+          .neq("status", "failed")
+          .ilike("body", "%g.page/r/%")
+          .limit(1),
       ]);
-      return (lido(porCadastro) ?? []).length + (lido(porContato) ?? []).length > 0;
+      return [porCadastro, porContato, porMensagem].some((r) => (lido(r) ?? []).length > 0);
     },
 
     soltar: async (l, como) => {

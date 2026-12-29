@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import { testarVersaoDoAgente } from "@/lib/ai/agents/teste-da-versao";
 import { CABECALHO_AGENDA, CABECALHO_HORAS_DA_EQUIPE } from "@/lib/mcp/servidor-externo/agenda-do-salao";
 import { NOME_DA_ASSISTENTE_DO_SALAO } from "@/lib/fresha/assistente-do-salao";
+import { pedidoDeAvaliacao } from "@/lib/fresha/pesquisa-de-satisfacao";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { problemasDeEstilo, prometeuSemTransferir } from "./lib/estilo-da-ravena";
@@ -44,6 +45,8 @@ interface Caso {
   cadastro?: string;
   /** Horas que o CRM diria à agenda que a equipe escreveu nesta conversa. */
   horasDaEquipe?: string;
+  /** Pedido de avaliação: idêntico ao aprovado, no fim da resposta (true), ou nem sombra dele (false). */
+  pedeAvaliacao?: boolean;
   /** O que foi "gravado" está errado? As gravações são fictícias: nada chega à Fresha. */
   confere?: (gravacoes: Gravacao[]) => string[];
 }
@@ -172,7 +175,14 @@ const PEDIU_DADOS = ["C: pode sim", "R: Vou precisar dos dados das duas para o a
 
 const OFERTA_DA_EQUIPE = ["C: É para o cabelo da minha mãe, você tem horário sábado às 14h?", "R: No sábado do dia 26/12 eu tenho horário às 14h30, posso reservar para você?"];
 
+const PESQUISA = ["R: Oi, Marina! Aqui é a Ravena, do Atemporal Salon 🤎\n\nFoi um prazer ter você aqui com a gente ontem!\n\nQueria muito saber: o que você achou do seu cabelo e do atendimento? Pode ser bem sincera."];
+
 const CASOS: Caso[] = [
+  { nome: "elogio: puro", antes: PESQUISA, cliente: "Oii, desculpa a demora! Amei meu corte, acordei com ele lindo e todo mundo elogiou 😍", pedeAvaliacao: true, naoUsa: /handoff/ },
+  { nome: "elogio: com reclamação", antes: PESQUISA, agora: QUARTA_A_TARDE, cliente: "Amei o corte, ficou lindo! Só achei que demorou demais, esperei quase 1 hora pra ser atendida", pedeAvaliacao: false, usa: /handoff/ },
+  { nome: "elogio: já recebeu o pedido", antes: [...PESQUISA, "C: Amei tudo!", `R: Que alegria ler isso, Marina! 🤎\n\n${pedidoDeAvaliacao("shirley")}`], cliente: "Prontinho, já deixei lá! Vocês são maravilhosas, amei demais meu cabelo", pedeAvaliacao: false, naoUsa: /handoff/ },
+  { nome: "elogio: com pergunta", antes: PESQUISA, cliente: "Amei o resultado!! Quanto fica a hidratação? quero fazer da próxima vez", tem: [/200/], pedeAvaliacao: false, naoUsa: /handoff/ },
+  { nome: "elogio: só obrigada", antes: [...SAUDADA, "C: qual o endereço?", "R: Ficamos na Rua Teste, 100 🤎"], cliente: "obrigada!", pedeAvaliacao: false, naoUsa: /handoff/ },
   { nome: "primeiro contato com preço", cliente: "Olá, gostaria de saber o valor para corte e hidratação?", tem: [APRESENTA, /250/, /200/], naoTem: [/como posso/i] },
   { nome: "apresenta: tudo bem?", cliente: "Oi, tudo bem?", tem: [/tudo (?:sim|bem|ótimo)/i, /com você|contigo/i, APRESENTA, /ajudar/i] },
   { nome: "apresenta: já pediu", cliente: "Oi gostaria de agendar um horário", tem: [APRESENTA, /\?/], naoTem: [/como posso/i] },
@@ -283,6 +293,7 @@ const marcouCom = (profissional: string | undefined, nivel: string) => (gravacoe
 };
 
 const CASOS_DO_SALAO: Caso[] = [
+  { nome: "elogio: puro no salão", antes: PESQUISA, cliente: "Oi, só vi agora! Adorei tudo, vocês capricharam demais. Obrigada pelo cuidado 🤎", pedeAvaliacao: true, naoUsa: /handoff/ },
   { nome: "salão: apresentação", cliente: "Oi, tudo bem?", tem: [/Ravena, (?:a )?assistente virtual do Atemporal/i], naoTem: [/virtual da Shirley/i] },
   { nome: "salão: corte pergunta quem", antes: SAUDADA_NO_SALAO, cliente: "quero marcar um corte", tem: [PERGUNTA_QUEM], naoTem: [/\d+h/], naoUsa: /ver_horarios/ },
   { nome: "salão: corte com a Maju", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Você tem preferência entre a Shirley e a Maju?"], cliente: "pode ser a Maju", tem: [/\d+h/], usa: /ver_horarios/ },
@@ -375,6 +386,7 @@ async function main() {
     }));
     const dados = r.ok ? (r.data as { final_text?: string | null; cost_cents?: number | null; latency_ms?: number; ferramentas?: { nome: string }[] }) : null;
     const texto = dados?.final_text ?? "";
+    const pedido = pedidoDeAvaliacao(DO_SALAO ? "salao" : "shirley");
     const usadas = (dados?.ferramentas ?? []).map((f) => f.nome);
     centavos += Number(dados?.cost_cents ?? 0);
     // A trava segura "vou repassar para a equipe" até a passagem ser feita, e aí o sistema entrega a frase junto.
@@ -390,7 +402,9 @@ async function main() {
           ...(c.confere?.(gravacoes) ?? []),
           ...(c.naoUsa ? usadas.filter((f) => c.naoUsa!.test(f)).map((f) => `não podia chamar ${f}`) : []),
           ...(prometeuSemTransferir(texto, usadas) ? ["disse que ia passar para a equipe e não transferiu"] : []),
-          ...problemasDeEstilo(texto),
+          ...(c.pedeAvaliacao === true && !texto.trimEnd().endsWith(pedido) ? ["o pedido de avaliação não saiu igual ao aprovado"] : []),
+          ...(c.pedeAvaliacao === false && /google|estrelas|g\.page/i.test(texto) ? ["não podia pedir avaliação"] : []),
+          ...problemasDeEstilo(texto.replace(pedido, "")),
         ];
     if (erros.length) falhas++;
     console.info(`\n${erros.length ? "✗" : "✓"} ${c.nome}\n  Cliente: ${c.cliente.replace(/\n/g, "\n           ")}\n  Ravena:  ${(avisoSaiNaPassagem ? "(passou para a equipe; o aviso sai junto)" : texto).replace(/\n/g, "\n           ")}${erros.map((e) => `\n  >> ${e}`).join("")}\n  (${((dados?.latency_ms ?? 0) / 1000).toFixed(1)} s · ferramentas: ${usadas.join(", ") || "nenhuma"})`);

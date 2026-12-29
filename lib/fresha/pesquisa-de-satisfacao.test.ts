@@ -104,9 +104,10 @@ describe("textos aprovados", () => {
     const [agradece, pede, ...mais] = textosDoElogio("Maria", "shirley", ["Shirley"], true, ESCRITA);
     expect(mais).toEqual([]);
     expect(agradece).toBe(ESCRITA.acolhimento);
-    expect(pede).toContain("Você pode relatar lá no Google essa experiência que você teve e me contou aqui?");
-    expect(pede).toContain("*5 estrelas* ⭐ e *contar o que achou*, vai nos ajudar muito, e vai ajudar outras pessoas também");
+    expect(pede).toContain("Você pode contar lá no Google essa experiência que teve com a gente?");
+    expect(pede).toContain("*5 estrelas* ⭐⭐⭐⭐⭐ e *escrever o que achou*, vai ajudar muito outras pessoas que ainda estão em dúvida sobre cortar o cabelo com a Shirley");
     expect(pede!.endsWith("https://g.page/r/CVNFa5Pu-tq8EBM/review")).toBe(true);
+    expect(textosDoElogio("Bia", "salao", ["Ana"], true, ESCRITA)[1]).toContain("sobre cortar o cabelo aqui no salão");
     expect(textosDoElogio("Bia", "salao", ["Ana"], true, ESCRITA)[1]!.endsWith("https://g.page/r/CQy-CYHlpA9L/review")).toBe(true);
   });
   it("sem texto da IA, ou com texto que não pode sair, usa o pronto", () => {

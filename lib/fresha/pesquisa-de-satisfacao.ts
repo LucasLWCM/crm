@@ -159,11 +159,17 @@ export const textoDeAbertura = (nome: string) =>
 /** Texto de IA que não pode chegar à cliente: link, número (preço, hora, nota) ou tamanho de textão. */
 const serve = (t: string) => t.length > 0 && t.length <= 400 && !/\d|https?:|www\.|\.com|g\.page/i.test(t);
 
-/** Texto do Lucas, igual para todas: conversa, e não anúncio. O pessoal vem na mensagem anterior. */
-const PEDIDO_DE_AVALIACAO = [
-  "Posso te pedir uma coisinha? Você pode relatar lá no Google essa experiência que você teve e me contou aqui?",
-  "Se puder deixar as suas *5 estrelas* ⭐ e *contar o que achou*, vai nos ajudar muito, e vai ajudar outras pessoas também 🤎",
-].join("\n\n");
+/**
+ * Texto do Lucas, igual para todas, na pesquisa e na conversa com a Ravena. O pessoal vem na mensagem
+ * anterior. As 5 estrelas são ditas com todas as letras: sem isso, há quem dê 3 achando que é nota boa.
+ */
+export const pedidoDeAvaliacao = (numero: NumeroDeAtendimento) =>
+  [
+    "Posso te pedir uma coisinha? Você pode contar lá no Google essa experiência que teve com a gente?",
+    "Se puder deixar as suas *5 estrelas* ⭐⭐⭐⭐⭐ e *escrever o que achou*, vai ajudar muito outras pessoas que ainda estão em dúvida " +
+      `sobre cortar o cabelo ${numero === "shirley" ? "com a Shirley" : "aqui no salão"} 🤎`,
+    LINKS[numero],
+  ].join("\n\n");
 
 /** Uma ou duas mensagens: o agradecimento e, depois, o pedido de avaliação com o link no fim. */
 export function textosDoElogio(
@@ -180,7 +186,7 @@ export function textosDoElogio(
     serve(acolhimento) && !acolhimento.includes("?")
       ? acolhimento
       : `Que alegria ler isso${comNome(nome)}! 🥹🤎 Já vou contar para ${quem}. Muito obrigada pelo carinho!`,
-    ...(pedeAvaliacao ? [`${PEDIDO_DE_AVALIACAO}\n\n${LINKS[numero]}`] : []),
+    ...(pedeAvaliacao ? [pedidoDeAvaliacao(numero)] : []),
   ];
 }
 

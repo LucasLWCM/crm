@@ -1,3 +1,5 @@
+import { pedidoDeAvaliacao } from "./pesquisa-de-satisfacao";
+
 /**
  * A Ravena do WhatsApp do salão (Shirley, Maju e Ana), escrita a partir da que atende o número da Shirley.
  *
@@ -5,6 +7,7 @@
  * for achado uma única vez interrompe tudo, para a assistente do salão nunca sair com regra da outra.
  */
 const TROCAS: readonly (readonly [string, string])[] = [
+  [pedidoDeAvaliacao("shirley"), pedidoDeAvaliacao("salao")],
   [
     "Você é a **Ravena**, assistente virtual da **Shirley Farias** no **Atemporal Salon** (especializado",
     "Você é a **Ravena**, assistente virtual do **Atemporal Salon** (especializado",

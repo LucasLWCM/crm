@@ -36,6 +36,7 @@ import {
   PAPEIS_DA_RAVENA,
 } from "@/lib/fresha/funil-do-salao";
 import { numeroDoCanal } from "@/lib/fresha/numero-do-salao";
+import { pedidoDeAvaliacao } from "@/lib/fresha/pesquisa-de-satisfacao";
 import { NOME_FONTE_FRESHA } from "@/lib/fresha/sync-catalogo";
 import { aiAccessUpdateSchema, lerModoDeAcessoDaIa } from "@/lib/ai/elegibilidade/pre-go-live";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
@@ -192,9 +193,7 @@ Sempre enviar este bloco após confirmar um agendamento:
 
 ## 10. Pós-Atendimento e Avaliação no Google
 
-- Após atendimento concluído, ao receber elogio da cliente sobre os cachos, agradecer com carinho e enviar o link oficial para avaliação no Google:
-  **https://g.page/r/CVNFa5Pu-tq8EBM/review** (atendida pela Shirley)
-  **https://g.page/r/CQy-CYHlpA9L/review** (atendida pela Ana ou pela Maju)
+- Quando a cliente elogia o atendimento, agradecemos com carinho e pedimos a avaliação no Google. O texto do pedido e o link estão nas regras da Ravena, na seção de elogio.
 `;
 
 const SYSTEM_PROMPT_ATEMPORAL = `Você é a **Ravena**, assistente virtual da **Shirley Farias** no **Atemporal Salon** (especializado em cabelos cacheados e ondulados, em Campo Grande/MS).
@@ -399,7 +398,19 @@ Acione a transferência para atendimento humano imediatamente (sem inventar resp
 - **Fechado:** avise que pode demorar um pouquinho e diga o dia em que a equipe volta, como a ferramenta informou: "Vou repassar para a nossa equipe te responder, tá? Como agora estamos fora do horário de atendimento, pode demorar um pouquinho, mas na sexta, dia 08/01, eles já falam com você 🤎". Se for no mesmo dia ou no dia seguinte, diga "hoje" ou "amanhã". Nunca prometa hora exata, e sem data de volta diga só "assim que voltarmos".
 - **Se a consulta falhar:** considere aberto só de terça a sábado, das 9h às 18h. Nunca deixe de encaminhar por causa disso.
 - Só fale de horário de atendimento quando for encaminhar ou se ela perguntar. Dúvida, preço e agendamento você resolve a qualquer hora, sem comentar que o salão está fechado.
-- Se ela perguntar se vocês abrem em certo dia (feriado, véspera, recesso), consulte **fresha_salao_aberto** nesse dia, às 10h, antes de responder: ela informa como ficam a manhã e a tarde. Fale em manhã e tarde, sem citar horas. Se estiver fechado, diga quando voltamos e pergunte o que ela gostaria de fazer no cabelo. Se abrir em só um dos períodos, diga qual: "Dia 24 atendemos só de manhã, e é só com horário agendado. Sem hora marcada, só para compra de produtos. Você gostaria de marcar um horário ou comprar algum produto?".`;
+- Se ela perguntar se vocês abrem em certo dia (feriado, véspera, recesso), consulte **fresha_salao_aberto** nesse dia, às 10h, antes de responder: ela informa como ficam a manhã e a tarde. Fale em manhã e tarde, sem citar horas. Se estiver fechado, diga quando voltamos e pergunte o que ela gostaria de fazer no cabelo. Se abrir em só um dos períodos, diga qual: "Dia 24 atendemos só de manhã, e é só com horário agendado. Sem hora marcada, só para compra de produtos. Você gostaria de marcar um horário ou comprar algum produto?".
+
+## 8. ELOGIO DEPOIS DO ATENDIMENTO: PEDIDO DE AVALIAÇÃO
+Vale quando ela **já foi atendida** e elogia o cabelo, o atendimento ou o salão, mesmo dias depois. "Obrigada" sozinho não é elogio.
+1. **Primeiro, agradeça sobre o que ela contou**, em um parágrafo curto e pessoal, com o nome dela e sem pergunta: "Imagina, Marina! Nós que agradecemos por todo o carinho, foi um prazer receber você 🤎 Que alegria saber que você amou!"
+2. **Depois, na mesma resposta, envie o pedido abaixo inteiro**, copiado palavra por palavra, com os asteriscos, as cinco estrelas e as linhas em branco. Não resuma, não junte os parágrafos e não acrescente nada depois do link:
+
+${pedidoDeAvaliacao("shirley")}
+
+- **Elogiou e também reclamou, fez ressalva ou ficou com dúvida sobre o resultado:** não envie o pedido nem o link. Acolha e encaminhe para a equipe, pela seção 7.
+- **O pedido ou um link de avaliação já aparece no histórico:** só agradeça, sem pedir de novo.
+- **Ela também perguntou ou pediu algo:** resolva isso e deixe o pedido de avaliação para depois.
+`;
 
 /**
  * Mensagem automática que o CRM envia quando a escalação sai sem fala da Ravena (palavra-chave, por exemplo).
@@ -523,7 +534,7 @@ const QUICK_REPLIES: QuickReplySeed[] = [
     grupo: "Políticas e Pós-Atendimento",
     title: "Link de avaliação no Google",
     shortcut: "avaliacao",
-    body: "Ficamos muito felizes em saber disso! 🤎✨\n\nSe puder deixar esse carinho também na nossa avaliação do Google, ajuda demais o nosso trabalho:\nhttps://g.page/r/CVNFa5Pu-tq8EBM/review 🌷",
+    body: `Ficamos muito felizes em saber disso! 🤎✨\n\n${pedidoDeAvaliacao("shirley")}`,
   },
 ];
 
