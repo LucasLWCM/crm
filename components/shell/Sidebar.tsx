@@ -239,6 +239,18 @@ export function SidebarContent({
             {nome}
           </span>
         )}
+        {logo && !collapsed ? (
+          // O nome ao lado do logo. `aria-hidden`: o `alt` do logo já o diz. Só
+          // com `logo`: sem ele, o tema claro já escreve o nome no lugar da arte.
+          <span
+            aria-hidden
+            data-nome-da-marca=""
+            className="ml-2.5 min-w-0 truncate font-semibold tracking-tight"
+            title={nome}
+          >
+            {nome}
+          </span>
+        ) : null}
         {collapsed && !marcaDoProduto && simbolo ? (
           // `alt=""` + `aria-hidden`: o nome já está no `<span className="sr-only">`
           // acima; repetir no `alt` faria o leitor de tela dizer a marca duas vezes.

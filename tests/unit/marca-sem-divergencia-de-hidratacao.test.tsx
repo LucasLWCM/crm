@@ -161,8 +161,10 @@ describe("a marca não diverge entre o SSR e a hidratação", () => {
 
     expect(noServidor).toContain(`src="${MARCA_DO_BANCO.logoUrl}"`);
     expect(noServidor).toContain(`alt="${MARCA_DO_BANCO.name}"`);
-    // E o `<span>` de texto — o outro lado da troca de tipo — não está junto.
-    expect(noServidor).not.toContain(`>${MARCA_DO_BANCO.name}</span>`);
+    // E o nome ao lado do logo também é o do banco.
+    expect(noServidor).toMatch(
+      new RegExp(`<span[^>]*data-nome-da-marca[^>]*>${MARCA_DO_BANCO.name}</span>`),
+    );
   });
 });
 

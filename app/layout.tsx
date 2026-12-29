@@ -100,7 +100,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { name } = marca;
   return {
     title: {
-      default: `${name} — atendimento e vendas por WhatsApp com agentes de IA`,
+      default: name,
       template: `%s · ${name}`,
     },
     description:

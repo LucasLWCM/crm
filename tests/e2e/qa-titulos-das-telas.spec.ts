@@ -30,9 +30,6 @@ import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
 
 test.describe.configure({ timeout: 180_000 });
 
-/** O pedaço do título DEFAULT — se ele aparece, a página não declarou o seu. */
-const FRASE_DA_LANDING = "atendimento e vendas por WhatsApp com agentes de IA";
-
 const TELAS: ReadonlyArray<readonly [string, string]> = [
   ["/app/inbox", "Inbox"],
   ["/app/crm", "CRM"],
@@ -71,7 +68,7 @@ test("as telas do app dizem o próprio nome na aba, e nenhuma cai no título da 
     const titulo = await page.title();
     lidos.push({ rota, titulo });
 
-    expect(titulo, `${rota} caiu no título default da landing`).not.toContain(FRASE_DA_LANDING);
+    // O título DEFAULT é só o nome da marca, sem o " · " — cai nesta mesma régua.
     expect(titulo, `${rota} não abriu com o nome curto da tela`).toMatch(
       new RegExp(`^${nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} · .+$`),
     );
