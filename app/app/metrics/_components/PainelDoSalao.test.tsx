@@ -24,6 +24,7 @@ beforeEach(() => {
         atual: { chamaram: 20, respondidas: 20, agendaram: 10, compareceram: 2, espera_mediana_s: 40, desde: "2026-12-23" },
         anterior: null,
       },
+      recuperadas: { chamadas: 9, agendaram: 4, valor_centavos: 120000, por_motivo: { depois: 1, parou: 3, preco: 0 } },
     },
   });
   render(
@@ -61,4 +62,11 @@ it("datas invertidas avisam e não consultam", async () => {
   fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-12-30" } });
   expect(screen.getByRole("alert").textContent).toContain("92 dias");
   expect(vi.mocked(apiClient.get).mock.calls.length).toBe(antes);
+});
+
+it("mostra quantas voltaram pelo follow-up, por motivo", async () => {
+  await screen.findByText("Recuperadas pelo follow-up");
+  expect(screen.getByText("Receberam mensagem").nextSibling?.textContent).toBe("9");
+  expect(screen.getByText("Agendaram depois").nextSibling?.textContent).toBe("4");
+  expect(screen.getByText("Parou de responder: 3")).toBeTruthy();
 });

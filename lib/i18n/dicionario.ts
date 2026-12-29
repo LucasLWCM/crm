@@ -26403,6 +26403,15 @@ export const DICIONARIO: Traducoes = {
   "Funil do WhatsApp": { es: "Embudo de WhatsApp" },
   "Clientes que puxaram conversa no período. Quem só respondeu a um lembrete não entra. Parte de quem agendou ainda tem o horário por vir.": { es: "Clientas que iniciaron una conversación en el período. Quien solo respondió a un recordatorio no cuenta. Parte de quienes reservaron todavía tiene la cita por delante." },
   "Nenhuma cliente chamou neste período.": { es: "Ninguna clienta escribió en este período." },
+  "Recuperadas pelo follow-up": { es: "Recuperadas por el seguimiento" },
+  "Clientes que não tinham agendado, receberam nossa mensagem e agendaram em até 15 dias.": { es: "Clientas que no habían reservado, recibieron nuestro mensaje y reservaron en hasta 15 días." },
+  "Nenhuma mensagem de follow-up neste período.": { es: "Ningún mensaje de seguimiento en este período." },
+  "Receberam mensagem": { es: "Recibieron mensaje" },
+  "Agendaram depois": { es: "Reservaron después" },
+  "Valor desses horários": { es: "Valor de esas citas" },
+  "Parou de responder": { es: "Dejó de responder" },
+  "Só perguntou preço": { es: "Solo preguntó el precio" },
+  "Vai agendar depois": { es: "Reservará después" },
 };
 
 /**

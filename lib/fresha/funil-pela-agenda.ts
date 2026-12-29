@@ -1,5 +1,6 @@
 import { moveLeadHandler } from "@/app/api/v1/leads/_handler";
 import { logger } from "@/lib/logger";
+import { recuperacao } from "@/lib/metrics/recuperadas";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { ETAPAS_DA_AGENDA, type EtapaDaAgenda } from "./funil-do-salao";
@@ -31,6 +32,8 @@ export interface Situacao {
   /** Dia do último horário (AAAA-MM-DD). */
   dia: string;
   valorCentavos: number;
+  /** Preço dos horários ainda por vir: não é venda, só mede o que o follow-up trouxe. */
+  previstoCentavos?: number;
 }
 
 const AVALIACAO = /avalia|teste de mecha/i;
@@ -71,7 +74,9 @@ export function situacaoPelaAgenda(
   if (ultimaFeita.length > 0 && !esperaOrcamento) {
     return situacao("compareceu", ultimaFeita, feitas.reduce((total, v) => total + v.preco_centavos, 0));
   }
-  if (marcadas.length > 0) return situacao("agendado", marcadas);
+  if (marcadas.length > 0) {
+    return { ...situacao("agendado", marcadas), previstoCentavos: marcadas.reduce((total, v) => total + v.preco_centavos, 0) };
+  }
   if (ultimoDia(faltas) > ultimoDia(feitas)) {
     return situacao("follow_up", faltas.filter((v) => dia(v) === ultimoDia(faltas)));
   }
@@ -192,10 +197,13 @@ async function moverNegocio(
   }
   // A marca vem depois de mover: se o movimento falhar, a próxima rodada tenta de novo.
   if (marca?.visita !== s.visita || marca.dia !== s.dia) {
+    const agendou = marca?.visita !== s.visita && (s.etapa === "agendado" || s.etapa === "compareceu");
+    const recuperada = agendou ? recuperacao(lead.source_metadata, s.previstoCentavos ?? s.valorCentavos, new Date()) : null;
     await gravar({
       source_metadata: {
         ...lead.source_metadata,
         fresha_funil: { visita: s.visita, agendamentos: s.agendamentos, dia: s.dia } satisfies Marca,
+        ...(recuperada ? { recuperada } : {}),
       },
     });
   }

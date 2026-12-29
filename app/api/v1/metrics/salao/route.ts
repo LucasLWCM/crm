@@ -16,6 +16,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { env } from "@/lib/env";
 import { lerVisitasDasJanelas } from "@/lib/fresha/funil-pela-agenda";
 import { resolverOrganizacaoPadraoFresha } from "@/lib/fresha/sync-catalogo";
+import { ETAPAS_DA_AGENDA } from "@/lib/fresha/funil-do-salao";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import {
@@ -29,6 +30,7 @@ import {
   type Periodo,
   type ResumoDoWhatsapp,
 } from "@/lib/metrics/painel-do-salao";
+import { resumoDasRecuperadas, type CartaoChamado } from "@/lib/metrics/recuperadas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
@@ -76,12 +78,37 @@ export async function GET(req: NextRequest): Promise<Response> {
     return data as unknown as ResumoDoWhatsapp;
   };
 
+  const recuperadas = async () => {
+    const { data, error } = await admin
+      .from("crm_leads")
+      .select("contact_id, status, value_cents, source_metadata, crm_stages!crm_leads_stage_id_fkey!inner(slug)")
+      .eq("organization_id", organizationId)
+      .not("source_metadata->chamadas", "is", null)
+      .order("updated_at", { ascending: false })
+      .limit(1000);
+    if (error) throw new Error(error.message);
+    const cartoes = data.map((l): CartaoChamado => {
+      const dados = l.source_metadata as unknown as Pick<CartaoChamado, "chamadas"> & Partial<CartaoChamado>;
+      const etapa = (l.crm_stages as unknown as { slug: string }).slug;
+      return {
+        contato: l.contact_id as string,
+        chamadas: dados.chamadas,
+        recuperada: dados.recuperada ?? null,
+        valorCentavos: l.value_cents,
+        situacao:
+          etapa === ETAPAS_DA_AGENDA.compareceu ? "veio" : etapa === ETAPAS_DA_AGENDA.agendado ? "marcada" : "outra",
+      };
+    });
+    return resumoDasRecuperadas(cartoes, { de, ate }, fuso);
+  };
+
   try {
-    const [agendaAtual, agendaAnterior, zapAtual, zapAnterior] = await Promise.all([
+    const [agendaAtual, agendaAnterior, zapAtual, zapAnterior, voltaram] = await Promise.all([
       agenda({ de, ate }),
       comparado ? agenda(comparado) : null,
       whatsapp({ de, ate }),
       comparado ? whatsapp(comparado) : null,
+      recuperadas(),
     ]);
     const temHistorico = !!comparado && !!zapAtual.desde && zapAtual.desde <= comparado.de;
     const painel: PainelDoSalao = {
@@ -89,6 +116,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       comparado,
       agenda: { atual: agendaAtual, anterior: agendaAnterior },
       whatsapp: { atual: zapAtual, anterior: temHistorico ? zapAnterior : null },
+      recuperadas: voltaram,
     };
     return ok(painel, { requestId });
   } catch (err) {

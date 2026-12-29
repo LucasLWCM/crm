@@ -6,6 +6,8 @@
  */
 import type { Visita } from "@/lib/fresha/funil-pela-agenda";
 
+import type { ResumoDasRecuperadas } from "./recuperadas";
+
 export const COMPARACOES = ["mes_anterior", "periodo_anterior", "ano_anterior", "nenhuma"] as const;
 export type Comparacao = (typeof COMPARACOES)[number];
 export type Atalho = "este_mes" | "mes_passado" | "ultimos_7" | "ultimos_30";
@@ -41,6 +43,7 @@ export interface PainelDoSalao {
   comparado: Periodo | null;
   agenda: { atual: ResumoDaAgenda; anterior: ResumoDaAgenda | null };
   whatsapp: { atual: ResumoDoWhatsapp; anterior: ResumoDoWhatsapp | null };
+  recuperadas: ResumoDasRecuperadas;
 }
 
 const DIA_MS = 86_400_000;

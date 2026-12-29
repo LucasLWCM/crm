@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 import { ErroDoPainel } from "./ErroDoPainel";
 import { FunilDoWhatsapp } from "./FunilDoWhatsapp";
+import { RecuperadasDoSalao } from "./RecuperadasDoSalao";
 
 interface Numero {
   rotulo: string;
@@ -212,6 +213,7 @@ export function PainelDoSalao({ hoje }: { hoje: string }) {
               )}
             </CardContent>
           </Card>
+          <RecuperadasDoSalao dados={painel.recuperadas} reais={reais} />
         </div>
       )}
     </section>
