@@ -29,6 +29,7 @@ import {
 import type { ServidorMcpExternoMontado } from "@/lib/mcp/servidor-externo/carregar";
 import type { ServidorDoAgenteNoTurno } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { escolhasDoServidor, escolhasRemotas } from "@/lib/mcp/servidor-externo/ids";
+import { RecusaSemGravacaoError } from "@/lib/mcp/servidor-externo/chamada";
 import { marcarLeituraRemota } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { resumirArgumentosDaEscrita } from "@/lib/mcp/servidor-externo/auditoria-da-escrita";
 import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-liberada";
@@ -847,7 +848,9 @@ function wrapMcpTool(
         // exceeded`, XML-RPC, 502) fica no audit e no log, onde serve para
         // investigar. Sem esta tradução o modelo leria um erro de infraestrutura
         // como resposta e poderia dizer ao cliente que a reserva está feita.
-        if (escritaRemota) {
+        // Exceção: a recusa que declara não ter gravado nada volta com o motivo,
+        // para o modelo corrigir o pedido e repetir neste mesmo turno.
+        if (escritaRemota && !(err instanceof RecusaSemGravacaoError)) {
           return {
             error: "erro_externo",
             motivo: "erro_externo",

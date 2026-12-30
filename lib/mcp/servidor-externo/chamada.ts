@@ -293,6 +293,14 @@ export async function listarFerramentasDoServidor(
 }
 
 /**
+ * O servidor recusou o pedido E declarou que nada foi gravado
+ * (`structuredContent.nada_gravado === true`). Só esta recusa pode ter o motivo
+ * mostrado ao modelo numa escrita: ele corrige o argumento e repete sem risco de
+ * gravar em dobro. Erro sem a declaração segue como falha sem desfecho.
+ */
+export class RecusaSemGravacaoError extends Error {}
+
+/**
  * Chama `tools/call` no servidor e devolve `{ texto, dados }`.
  *
  * `isError: true` LANÇA, com a frase do servidor no corpo do erro: é como o
@@ -327,6 +335,8 @@ export async function chamarFerramentaRemota(
     .join("\n");
 
   if (resposta.isError) {
+    const declarado = resposta.structuredContent as { nada_gravado?: unknown } | null | undefined;
+    if (texto && declarado?.nada_gravado === true) throw new RecusaSemGravacaoError(texto);
     throw new Error(texto || `o servidor MCP externo recusou "${nome}"`);
   }
 

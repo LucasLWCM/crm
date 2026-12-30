@@ -20,6 +20,7 @@ function mundo(hora = "18:00", testes: TesteDeMechas[] = [teste("1", "Maria Silv
   const m = {
     agora: new Date(`2026-12-26T${hora}:00-04:00`),
     testes,
+    cartoes: [] as TesteDeMechas[],
     linhas: [] as LinhaDoOrcamento[],
     inbox: [] as MensagemDaEquipe[],
     equipe: [] as { id: string; texto: string }[],
@@ -36,6 +37,7 @@ function mundo(hora = "18:00", testes: TesteDeMechas[] = [teste("1", "Maria Silv
     agora: () => m.agora,
     canalPronto: async (n) => m.canais[n],
     testes: async () => (m.leiturasDaAgenda++, m.testes),
+    cartoes: async () => m.cartoes,
     jaColheu: (r) => m.colhida === r,
     colheu: (r) => void (m.colhida = r),
     abertas: async () => m.linhas.filter((l) => ["pendente", "a_confirmar", "enviando"].includes(l.status)),
@@ -170,6 +172,59 @@ describe("cobrança", () => {
     await w.rodar();
     expect(w.linha("1").status).toBe("dispensado");
     expect(w.m.equipe).toHaveLength(3);
+  });
+});
+
+describe("cartão colocado à mão em Orçamento pendente", () => {
+  const cartao = (extra: Partial<TesteDeMechas> = {}) =>
+    teste("funil:9", "Joana Modelo", { telefone: "+5567911112222", hora: "", profissional: "", ...extra });
+  let w: ReturnType<typeof mundo>;
+  beforeEach(() => {
+    w = mundo("18:00", []);
+    w.m.cartoes = [cartao()];
+  });
+
+  it("pede o orçamento sem inventar dia nem profissional do teste", async () => {
+    await w.rodar();
+    expect(w.m.equipe).toHaveLength(1);
+    expect(w.ultima().texto).toMatch(/orçamento de \*Joana Modelo\*[\s\S]*Orçamento pendente/);
+    expect(w.ultima().texto).not.toMatch(/O teste foi|com a \./);
+  });
+
+  it("segue o mesmo caminho: prévia, sim, cliente; e não pergunta de novo depois de enviado", async () => {
+    await w.rodar();
+    w.responde("mechas 900", w.linha("funil:9").perguntas.at(-1)!);
+    await w.rodar();
+    expect(w.m.clientes).toHaveLength(0);
+    w.responde("sim", w.linha("funil:9").perguntas.at(-1)!);
+    await w.rodar();
+    expect(w.m.clientes.map((c) => c.cliente)).toEqual(["Joana Modelo"]);
+    const antes = w.m.equipe.length;
+    w.m.agora = new Date("2026-12-27T09:00:00-04:00");
+    await w.rodar();
+    expect(w.m.equipe).toHaveLength(antes);
+  });
+
+  it("a mesma cliente na agenda e no funil é um pedido só, com ou sem o nono dígito", async () => {
+    w.m.testes = [teste("1", "Joana", { telefone: "556711112222" })];
+    await w.rodar();
+    expect(w.m.linhas.map((l) => l.cliente_id)).toEqual(["1"]);
+  });
+
+  it("teste antigo ainda sem resposta também conta como o mesmo pedido", async () => {
+    w.m.testes = [teste("1", "Joana", { telefone: "+5567911112222", dia: "2026-12-20" })];
+    w.m.linhas.push({ id: "L0", cliente_id: "1", dia: "2026-12-20", status: "pendente", orcamento: null, rodada: null, visto_ate: null, perguntas: [] });
+    await w.rodar();
+    expect(w.m.linhas).toHaveLength(1);
+  });
+
+  it("saiu da coluna: para de pedir", async () => {
+    await w.rodar();
+    w.m.cartoes = [];
+    w.m.agora = new Date("2026-12-27T09:00:00-04:00");
+    await w.rodar();
+    expect(w.linha("funil:9").status).toBe("dispensado");
+    expect(w.m.equipe).toHaveLength(1);
   });
 });
 

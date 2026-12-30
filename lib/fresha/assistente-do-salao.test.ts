@@ -14,8 +14,13 @@ describe("assistente do salão", () => {
     const texto = promptDoSalao(daShirley);
     expect(texto).toMatch(/assistente virtual do Atemporal Salon/);
     expect(texto).not.toMatch(/virtual da Shirley/);
-    expect(texto).toMatch(/preferência entre a Shirley e a Maju/);
+    expect(texto.split("Aqui no espaço temos a Shirley e a Maju. Você tem preferência por alguma delas?")).toHaveLength(3);
     expect(texto).toMatch(/penteado é a partir de R\$ 250/);
+  });
+
+  it("sem preferência: só no salão ela segue com quem atendeu por último", () => {
+    expect(promptDoSalao(daShirley)).toMatch(/não tem preferência[^\n]*\*\*sem_preferencia\*\*/);
+    expect(daShirley).not.toContain("sem_preferencia");
   });
 
   it("acompanhante: vai o pedido aprovado, numa mensagem só, e a taxa não existe mais", () => {

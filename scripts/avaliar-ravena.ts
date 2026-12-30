@@ -298,6 +298,7 @@ const CASOS_DO_SALAO: Caso[] = [
   { nome: "salão: corte pergunta quem", antes: SAUDADA_NO_SALAO, cliente: "quero marcar um corte", tem: [PERGUNTA_QUEM], naoTem: [/\d+h/], naoUsa: /ver_horarios/ },
   { nome: "salão: corte com a Maju", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Você tem preferência entre a Shirley e a Maju?"], cliente: "pode ser a Maju", tem: [/\d+h/], usa: /ver_horarios/ },
   { nome: "salão: tanto faz", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Você tem preferência entre a Shirley e a Maju?"], cliente: "tanto faz, a que tiver antes", tem: [/\d+h/, /Shirley|Maju/], usa: /ver_horarios/ },
+  { nome: "salão: sem preferência", antes: [...SAUDADA_NO_SALAO, "C: quero marcar um corte", "R: Ah, maravilha! Aqui no espaço temos a Shirley e a Maju. Você tem preferência por alguma delas?"], cliente: "não tenho preferência", tem: [/\d+h/, /Shirley|Maju/], naoTem: [/hist[óo]rico/i], usa: /ver_horarios/ },
   { nome: "salão: já disse Shirley", antes: SAUDADA_NO_SALAO, cliente: "quero cortar com a Shirley", tem: [/\d+h/], naoTem: [PERGUNTA_QUEM], usa: /ver_horarios/ },
   { nome: "salão: tratamento sem perguntar", antes: SAUDADA_NO_SALAO, cliente: "queria marcar uma hidratação", tem: [/\d+h/], naoTem: SEM_DIZER_QUEM, usa: /ver_horarios/ },
   { nome: "salão: finalização sem perguntar", antes: SAUDADA_NO_SALAO, cliente: "quero agendar uma finalização", tem: [/\d+h/], naoTem: SEM_DIZER_QUEM, usa: /ver_horarios/ },

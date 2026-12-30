@@ -2,6 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { idDaOcorrencia } from "@/lib/agendamento-mensagem/envio";
 
+import { FUSO_DO_SALAO } from "./confirmacao-de-horario";
+import { ETAPAS_DA_AGENDA } from "./funil-do-salao";
+import { canaisDeAtendimento } from "./numero-do-salao";
 import type { LinhaDoOrcamento, PortasDoOrcamento, TesteDeMechas } from "./orcamento-de-mechas";
 import { JANELA_DAS_ORDENS_MS } from "./ordens-do-gerente";
 import { fetchFreshaJson } from "./sync-catalogo";
@@ -9,6 +12,86 @@ import { lido, whatsappDaGerencia } from "./whatsapp-da-gerencia";
 
 /** O mundo real da cobrança de orçamentos: agenda da Fresha, banco e WhatsApp. */
 const COLUNAS = "id, cliente_id, dia, status, orcamento, rodada, visto_ate, perguntas";
+
+interface CartaoDoFunil {
+  id: string;
+  title: string;
+  contact_id: string;
+  stage_id: string;
+  stage_changed_at: string | null;
+  created_at: string;
+  source_metadata: { fresha_funil?: { visita?: string } } | null;
+  contacts: { phone_number: string | null } | null;
+}
+
+/**
+ * Os cartões que uma pessoa colocou em "Orçamento pendente". A rotina da agenda também põe gente ali depois de
+ * uma avaliação, e avaliação não pede orçamento: esses ficam de fora.
+ */
+async function cartoesDaEquipe(admin: SupabaseClient, organizationId: string): Promise<TesteDeMechas[]> {
+  const etapas = lido(
+    await admin
+      .from("crm_stages")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("slug", ETAPAS_DA_AGENDA.orcamento)
+      .eq("is_archived", false),
+  );
+  if (!etapas?.length) return [];
+  const cartoes = (lido(
+    await admin
+      .from("crm_leads")
+      .select("id, title, contact_id, stage_id, stage_changed_at, created_at, source_metadata, contacts!inner(phone_number)")
+      .eq("organization_id", organizationId)
+      .eq("status", "open")
+      .in("stage_id", etapas.map((e) => e.id as string))
+      .order("stage_changed_at")
+      .limit(200),
+  ) ?? []) as unknown as CartaoDoFunil[];
+  if (cartoes.length === 0) return [];
+
+  const numeros = new Map((await canaisDeAtendimento(admin, organizationId)).map((c) => [c.id, c.numero]));
+  const lidos = await Promise.all(
+    cartoes.map(async (c): Promise<TesteDeMechas | null> => {
+      const entrada = lido(
+        await admin
+          .from("crm_lead_activities")
+          .select("actor_kind, created_at")
+          .eq("organization_id", organizationId)
+          .eq("lead_id", c.id)
+          .eq("type", "stage_changed")
+          .eq("payload->>to_stage_id", c.stage_id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      );
+      // Mover em lote não deixa registro no cartão; o que a agenda moveu deixa a marca da visita.
+      const aMao = entrada ? entrada.actor_kind === "user" : !c.source_metadata?.fresha_funil?.visita?.startsWith("orcamento:");
+      if (!aMao) return null;
+      const conversas = lido(
+        await admin
+          .from("conversations")
+          .select("channel_session_id")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", c.contact_id)
+          .in("channel_session_id", [...numeros.keys()])
+          .order("last_message_at", { ascending: false, nullsFirst: false })
+          .limit(1),
+      );
+      const quando = new Date((entrada?.created_at as string | undefined) ?? c.stage_changed_at ?? c.created_at);
+      return {
+        cliente_id: `funil:${c.id}`,
+        nome: c.title.trim(),
+        telefone: c.contacts?.phone_number ?? null,
+        dia: quando.toLocaleString("sv-SE", { timeZone: FUSO_DO_SALAO }).slice(0, 10),
+        hora: "",
+        profissional: "",
+        numero: numeros.get(conversas?.[0]?.channel_session_id as string) ?? "shirley",
+      };
+    }),
+  );
+  return lidos.filter((t): t is TesteDeMechas => t !== null);
+}
 
 /** A última rodada em que a agenda foi lida. Reiniciar o app só faz ler de novo: a linha é única por cliente e dia. */
 let ultimaColheita = "";
@@ -26,6 +109,7 @@ export function portasDoOrcamento(admin: SupabaseClient, organizationId: string,
       if (!r.ok) throw new Error(`a agenda da Fresha não respondeu (${r.status})`);
       return r.data;
     },
+    cartoes: () => cartoesDaEquipe(admin, organizationId),
     jaColheu: (rodada) => ultimaColheita === rodada,
     colheu: (rodada) => void (ultimaColheita = rodada),
     abertas: async () =>

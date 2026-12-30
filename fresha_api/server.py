@@ -21,11 +21,12 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field, model_validator
 
+from . import _historico
 from . import client as fresha
 from .config import SessionExpired
 from .mcp_endpoint import router as mcp_router
 from .mcp_endpoint import (
-    a_confirmar, atendidas, fechar_agenda, reabrir_agenda, recusa_do_encaixe, testes_de_mechas, vagas_da_espera, visitas,
+    NOMES, _agora, a_confirmar, atendidas, fechar_agenda, reabrir_agenda, recusa_do_encaixe, testes_de_mechas, vagas_da_espera, visitas,
 )
 
 API_KEY = os.environ.get("API_KEY", "")
@@ -310,6 +311,8 @@ def status_disponiveis():
 
 if __name__ == "__main__":
     import uvicorn
+
+    _historico.iniciar(list(NOMES), _agora)
 
     uvicorn.run(
         app,

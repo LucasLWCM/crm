@@ -4,7 +4,8 @@ import type { NumeroDeAtendimento } from "./numero-do-salao";
 /**
  * ORÇAMENTO DAS MECHAS — a régua, sem banco e sem rede.
  *
- * Quem fez o teste de mechas sai do salão esperando o orçamento, e quem sabe o valor é a equipe. Às 9h e às
+ * Quem fez o teste de mechas sai do salão esperando o orçamento, e quem sabe o valor é a equipe. Entra também
+ * quem a equipe colocou à mão em "Orçamento pendente", no funil. Às 9h e às
  * 18h a rotina pergunta, uma mensagem por cliente, até a resposta chegar; mostra como a mensagem vai ficar e
  * só escreve para a cliente depois do "sim". Preço na conversa errada não se desfaz: na dúvida de quem é o
  * valor, pergunta em vez de adivinhar.
@@ -20,7 +21,7 @@ export interface TesteDeMechas {
   telefone: string | null;
   /** AAAA-MM-DD */
   dia: string;
-  /** HH:MM */
+  /** HH:MM; vazia no cartão do funil, que não diz quando foi o teste. */
   hora: string;
   profissional: string;
   numero: NumeroDeAtendimento;
@@ -56,6 +57,8 @@ export interface PortasDoOrcamento {
   canalPronto(numero: NumeroDeAtendimento): Promise<boolean>;
   /** Testes de mechas já terminados desde o dia dado, sem faltas nem cancelamentos. */
   testes(desde: string): Promise<TesteDeMechas[]>;
+  /** Quem a equipe colocou à mão em "Orçamento pendente" e continua lá; `dia` é o de quando entrou. */
+  cartoes(): Promise<TesteDeMechas[]>;
   jaColheu(rodada: string): boolean;
   colheu(rodada: string): void;
   abertas(): Promise<LinhaDoOrcamento[]>;
@@ -124,6 +127,12 @@ export function formatarOrcamento(texto: string): string {
   return linhas.join("\n");
 }
 
+/** DDD e os oito últimos dígitos: o nono dígito aparece em um cadastro e falta no outro. */
+const telefoneCurto = (telefone: string | null) => {
+  const d = (telefone ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  return d.length < 10 ? null : d.slice(0, 2) + d.slice(-8);
+};
+
 const noSalao = (d: Date) => d.toLocaleString("sv-SE", { timeZone: FUSO_DO_SALAO });
 const diaMes = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 const primeiroNome = (nome: string) => nome.trim().split(/\s+/)[0] ?? "";
@@ -143,9 +152,12 @@ const horaDeFalarComCliente = (agora: Date) => {
 
 export function textoDoPedido(t: TesteDeMechas, hoje: string, deNovo: boolean): string {
   const hora = t.hora.replace(/^0/, "").replace(":00", "h").replace(":", "h");
+  const qual = t.hora
+    ? `Qual é o orçamento das mechas de *${t.nome}*? O teste foi ${t.dia === hoje ? "hoje" : `dia ${diaMes(t.dia)}`} às ${hora}, com a ${t.profissional}.`
+    : `Qual é o orçamento de *${t.nome}*? Ela está em *Orçamento pendente* no funil do CRM.`;
   return [
     `${deNovo ? "Ainda falta este orçamento" : "Oi! Tenho um orçamento para passar"} 🤎`,
-    `Qual é o orçamento das mechas de *${t.nome}*? O teste foi ${t.dia === hoje ? "hoje" : `dia ${diaMes(t.dia)}`} às ${hora}, com a ${t.profissional}.`,
+    qual,
     "Responda *em cima desta mensagem* com os procedimentos e valores. Exemplo: _Mechas 900, fundo 150, corte 250_. Se não tiver orçamento, responda *não precisa*.",
   ].join("\n\n");
 }
@@ -183,7 +195,14 @@ export async function rodarOrcamentos(p: PortasDoOrcamento): Promise<ResultadoDo
 
   if (rodada && !p.jaColheu(rodada)) {
     const desde = new Date(Date.parse(`${hoje}T12:00:00Z`) - DIAS_LIDOS_ANTES_DE_HOJE * 86_400_000).toISOString().slice(0, 10);
-    const vistos = await p.testes(desde);
+    // Pedido antigo ainda aberto também conta: a mesma cliente na agenda e no funil é um orçamento só.
+    const maisAntigo = (await p.abertas()).reduce((menor, l) => (l.dia < menor ? l.dia : menor), desde);
+    const [naAgenda, noFunil] = [await p.testes(maisAntigo), await p.cartoes()];
+    const daAgenda = new Set(naAgenda.map((t) => telefoneCurto(t.telefone)).filter(Boolean));
+    const vistos = [
+      ...naAgenda.filter((t) => t.dia >= desde),
+      ...noFunil.filter((t) => !daAgenda.has(telefoneCurto(t.telefone))),
+    ];
     if (vistos.length > 0) await p.criar(vistos.map(({ dia, cliente_id }) => ({ dia, cliente_id })));
     p.colheu(rodada);
   }
@@ -194,7 +213,7 @@ export async function rodarOrcamentos(p: PortasDoOrcamento): Promise<ResultadoDo
   let agenda: Promise<Map<string, TesteDeMechas>> | null = null;
   const testeDe = async (l: LinhaDoOrcamento) => {
     const primeiroDia = linhas.reduce((menor, x) => (x.dia < menor ? x.dia : menor), hoje);
-    agenda ??= p.testes(primeiroDia).then((ts) => new Map(ts.map((t) => [chaveDe(t), t])));
+    agenda ??= Promise.all([p.testes(primeiroDia), p.cartoes()]).then((ts) => new Map(ts.flat().map((t) => [chaveDe(t), t])));
     return (await agenda).get(chaveDe(l)) ?? null;
   };
   const perguntar = async (l: LinhaDoOrcamento, chave: string, texto: string, campos: Partial<LinhaDoOrcamento> = {}) => {

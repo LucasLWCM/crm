@@ -51,8 +51,9 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import agenda
+from . import _historico, agenda
 from . import client as fresha
+from .client import NivelDesconhecido
 from .config import TIMEZONE, SessionExpired
 
 router = APIRouter()
@@ -62,6 +63,8 @@ SHIRLEY_ID, MAJU_ID, ANA_ID = "2715506", "3287717", "3301035"
 # As agendas do número do salão, pelo nome que a assistente usa.
 PROFISSIONAIS = {"shirley": SHIRLEY_ID, "maju": MAJU_ID, "ana": ANA_ID}
 NOMES = {SHIRLEY_ID: "Shirley", MAJU_ID: "Maju", ANA_ID: "Ana"}
+# Na consulta de horários: a agenda escolhe por ela, pelo histórico.
+SEM_PREFERENCIA = "sem_preferencia"
 # Pedidos só disto vão para a Ana, sem perguntar preferência.
 DA_ANA = ("tratamento", "detox", "finaliza", "penteado")
 PROTOCOL_VERSION = "2025-03-26"
@@ -567,13 +570,23 @@ def _so_a_equipe_marca(nome: str, salao: bool) -> None:
         raise Recusa(f"{nome.strip()} é com a equipe. Não ofereça horário: avise a cliente e passe o atendimento.")
 
 
+def _nivel(pid: str) -> dict:
+    try:
+        return fresha.pricing_level_info(pid)
+    except NivelDesconhecido:
+        raise Recusa(
+            "Nada foi gravado: o código do serviço em niveis_preco_ids veio vazio ou não existe. Pegue o nivel_preco_id "
+            "em fresha_listar_servicos e chame esta ferramenta de novo agora, sem comentar com a cliente."
+        ) from None
+
+
 def _servicos(args: dict[str, Any], salao: bool) -> list[tuple[str, str, int]]:
     """[(nivel_preco_id, nome, minutos)] dos serviços pedidos, conferidos no catálogo."""
     ids = args.get("niveis_preco_ids") or []
     ids = list(dict.fromkeys(str(i).strip() for i in (ids if isinstance(ids, list) else [ids])))
     servicos = []
     for pid in ids:
-        info = fresha.pricing_level_info(pid)
+        info = _nivel(pid)
         if "masculino" in info["serviceName"].lower():
             raise Recusa("Corte masculino é o mesmo Corte de cabelo, pelo mesmo valor. Use o nivel_preco_id do Corte de cabelo.")
         if "anivers" in info["serviceName"].lower():
@@ -1043,6 +1056,12 @@ def _ferramentas(salao: bool) -> list[dict[str, Any]]:
             campos["profissional"] = copy.deepcopy(escolha)
         if f["name"] == "fresha_lista_espera":
             campos["profissional"]["enum"].append("qualquer")
+        if f["name"] == "fresha_ver_horarios_livres":
+            campos["profissional"]["enum"].append(SEM_PREFERENCIA)
+            campos["profissional"]["description"] += (
+                " Se ela respondeu que não tem preferência, use sem_preferencia: a agenda escolhe quem atendeu ela por último "
+                "e a resposta diz o nome para usar em fresha_agendar."
+            )
     return ferramentas
 
 
@@ -1076,6 +1095,53 @@ def _sem_acento(texto: str) -> str:
 def _espera_da_conversa(telefone: Optional[str]) -> list[dict]:
     ids = {c["cliente_id"] for c in _cadastros_da_conversa(telefone)}
     return [e for e in fresha.list_waitlist("REQUESTED") if str(e.get("customerId")) in ids]
+
+
+def _sem_preferencia(args: dict[str, Any], telefone: Optional[str], horas_da_equipe: frozenset[str]) -> tuple[str, Any]:
+    """Horários com quem ela costuma ser atendida; sem histórico, com quem tiver a vaga mais próxima."""
+    servicos = _servicos(args, True)
+    niveis = [set(map(str, fresha.pricing_level_info(pid)["employeeIds"])) for pid, _, _ in servicos]
+    if not niveis:
+        raise Recusa("Informe em niveis_preco_ids o serviço que a cliente quer.")
+    fazem = [p for p in NOMES if all(p in n for n in niveis)]
+    ver = lambda prof: _call_tool(
+        "fresha_ver_horarios_livres", {**args, "profissional": NOMES[prof].lower()}, telefone, horas_da_equipe, True
+    )
+    try:
+        cadastros = [c["cliente_id"] for c in _cadastros_da_conversa(telefone)]
+    except SessionExpired:
+        raise
+    except Exception as exc:  # não saber quem ela é não pode impedir a oferta
+        log.warning("não li o cadastro para ver o histórico: %s", type(exc).__name__)
+        cadastros = []
+
+    prof = _historico.ultima_profissional(cadastros, fazem)
+    if prof:
+        nome = NOMES[prof]
+        como = (
+            f"O último atendimento dela foi com a {nome}"
+            if _historico.ultima_profissional(cadastros, NOMES) == prof
+            else f"Para este serviço, ela já foi atendida pela {nome}"
+        )
+        texto, dados = ver(prof)
+        return f"{como}. Horários com a {nome} (ao agendar, profissional={nome.lower()}):\n{texto}", dados
+
+    # Sem histórico vale a regra de sempre: o que é da Ana vai para ela; o resto, Shirley ou Maju.
+    if all(any(p in nome.lower() for p in DA_ANA) for _, nome, _ in servicos):
+        candidatas = [ANA_ID]
+    else:
+        candidatas = [p for p in (SHIRLEY_ID, MAJU_ID) if p in fazem]
+    if args.get("niveis_preco_ids_outras_pessoas") and SHIRLEY_ID in candidatas:
+        candidatas = [SHIRLEY_ID]  # só ela atende duas ao mesmo tempo
+    if not candidatas:
+        raise Recusa("Nenhuma das três faz esses serviços juntos. Passe para a equipe.")
+    def vaga(resposta: tuple[str, Any]) -> tuple[str, str]:
+        proximo = resposta[1]["mais_proximo"] or {"data": "9999", "hora": ""}
+        return proximo["data"], proximo["hora"]
+
+    prof, (texto, dados) = min(((p, ver(p)) for p in candidatas), key=lambda item: vaga(item[1]))
+    nome = NOMES[prof]
+    return f"Sem histórico para este serviço. A vaga mais próxima é com a {nome} (ao agendar, profissional={nome.lower()}):\n{texto}", dados
 
 
 def _call_tool(
@@ -1140,6 +1206,9 @@ def _call_tool(
             f"Fechado. A equipe volta {DIAS_SEMANA_PT[volta.weekday()]}, {volta.strftime('%d/%m/%Y')}.{dia}",
             {"aberto": False, "volta": volta.isoformat(timespec="minutes")},
         )
+
+    if name == "fresha_ver_horarios_livres" and salao and args.get("profissional") == SEM_PREFERENCIA:
+        return _sem_preferencia(args, telefone, horas_da_equipe)
 
     if name == "fresha_ver_horarios_livres":
         agora = _agora()
@@ -1278,7 +1347,7 @@ def _call_tool(
             return f"Entrada {eid} removida da lista de espera.", res
         if acao == "incluir":
             servicos = [str(x) for x in args.get("niveis_preco_ids") or []]
-            nomes = [fresha.pricing_level_info(s)["serviceName"] for s in servicos]
+            nomes = [_nivel(s)["serviceName"] for s in servicos]
             for nome in nomes:
                 _so_a_equipe_marca(nome, salao)
             if not nomes or any(fresha.is_internal_service(n) for n in nomes):
@@ -1375,7 +1444,12 @@ async def mcp_endpoint(request: Request):
                 content={
                     "jsonrpc": "2.0",
                     "id": req_id,
-                    "result": {"content": [{"type": "text", "text": str(exc)}], "isError": True},
+                    # A recusa vem sempre antes de gravar: com esta marca o CRM mostra o motivo à IA, que corrige e repete.
+                    "result": {
+                        "content": [{"type": "text", "text": str(exc)}],
+                        "structuredContent": {"nada_gravado": True},
+                        "isError": True,
+                    },
                 }
             )
         except SessionExpired as exc:

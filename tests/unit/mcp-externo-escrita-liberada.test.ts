@@ -80,6 +80,9 @@ let base = "";
 /** `true` = o próximo `tools/call` de agendamento não responde (ERP mudo). */
 let erpMudo = false;
 
+/** Resposta `isError` do próximo agendamento, ou `null` para confirmar. */
+let erpRecusa: { texto: string; dados?: unknown } | null = null;
+
 function responderA(mensagem: Mensagem): unknown | null {
   if (mensagem.id === undefined || mensagem.method === undefined) return null;
   const { id, method, params } = mensagem;
@@ -141,6 +144,17 @@ function responderA(mensagem: Mensagem): unknown | null {
     if (nome === "erp_consultar_disponibilidade") {
       return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: TOKENS_DISPONIVEIS }] } };
     }
+    if (nome === "erp_criar_agendamento" && erpRecusa) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: erpRecusa.texto }],
+          ...(erpRecusa.dados === undefined ? {} : { structuredContent: erpRecusa.dados }),
+          isError: true,
+        },
+      };
+    }
     if (nome === "erp_criar_agendamento") {
       return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: TEXTO_CONFIRMADO }] } };
     }
@@ -192,6 +206,7 @@ afterAll(async () => {
 beforeEach(() => {
   chamadas.length = 0;
   erpMudo = false;
+  erpRecusa = null;
   auditSpy.mockClear();
 });
 
@@ -593,6 +608,36 @@ describe("falha do sistema externo não mata o turno", () => {
       expect(String(metadata.error).length).toBeGreaterThan(0);
     },
     30_000,
+  );
+
+  it("recusa declarada SEM gravação leva o motivo ao modelo, para ele corrigir e repetir", async () => {
+    erpRecusa = { texto: "Nada foi gravado. Falta o código do serviço.", dados: { nada_gravado: true } };
+    const montadas = turno({
+      liberadas: ["erp_criar_agendamento"],
+      escolhas: [toolIdRemoto("erp_criar_agendamento", "escrita")],
+    });
+    const pedido = { inicio: "x", nome_cliente: "Ana" };
+    expect(await ferramenta(montadas, "erp_criar_agendamento").execute(pedido)).toEqual({
+      error: "Nada foi gravado. Falta o código do serviço.",
+    });
+    expect(ultimaAuditoriaDa("erp_criar_agendamento")).toMatchObject({ success: false, desfecho: "erro_externo" });
+
+    erpRecusa = null;
+    expect(await ferramenta(montadas, "erp_criar_agendamento").execute(pedido)).toEqual({ texto: TEXTO_CONFIRMADO });
+  });
+
+  it.each([undefined, { nada_gravado: false }, { nada_gravado: "true" }])(
+    "erro que não declara a ausência de gravação continua escondido do modelo (%j)",
+    async (dados) => {
+      erpRecusa = { texto: "XML-RPC 502", dados };
+      const montadas = turno({
+        liberadas: ["erp_criar_agendamento"],
+        escolhas: [toolIdRemoto("erp_criar_agendamento", "escrita")],
+      });
+      const resposta = await ferramenta(montadas, "erp_criar_agendamento").execute({ inicio: "x", nome_cliente: "Ana" });
+      expect(resposta).toMatchObject({ error: "erro_externo" });
+      expect(JSON.stringify(resposta)).not.toContain("XML-RPC");
+    },
   );
 
   it("e o turno continua vivo: a leitura logo depois responde normalmente", async () => {

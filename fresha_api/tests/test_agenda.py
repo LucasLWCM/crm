@@ -11,7 +11,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
-from fresha_api import _gestao, _leitura, client
+from fresha_api import _gestao, _historico, _leitura, client
 from fresha_api import mcp_endpoint as mcp
 
 SHIRLEY = "2715506"
@@ -78,7 +78,7 @@ class Base(unittest.TestCase):
 
     def _nivel(self, pid):
         if str(pid) not in NIVEIS:
-            raise ValueError("Nível de preço não encontrado")
+            raise client.NivelDesconhecido("Nível de preço não encontrado")
         n, d, e = NIVEIS[str(pid)]
         return {"serviceName": n, "durationSeconds": d * 60, "price": 1, "employeeIds": e}
 
@@ -945,6 +945,16 @@ class Http(Base):
         r = self.chamar({"x-api-key": "k"}, "fresha_buscar_cliente", {"telefone": FONE_ANA})
         self.assertTrue(r["isError"])
 
+    def test_so_a_recusa_garante_que_nada_foi_gravado(self):
+        """Erro no meio da gravação pode ter gravado: esse não leva a marca."""
+        cab = {"x-api-key": "k", "x-deskcomm-contato-telefone": FONE_ANA}
+        args = {"niveis_preco_ids": [""], "data": "2026-12-26", "hora": "14:30"}
+        self.assertEqual(self.chamar(cab, "fresha_agendar", args)["structuredContent"], {"nada_gravado": True})
+        self.f.book_appointment.side_effect = RuntimeError("caiu")
+        r = self.chamar(cab, "fresha_agendar", {**args, "niveis_preco_ids": [CORTE], "hora": "09:00"})
+        self.assertIn("caiu", r["content"][0]["text"])
+        self.assertNotIn("structuredContent", r)
+
 
 class Visitas(unittest.TestCase):
     """O que o CRM lê para mover o funil: só a chave da cliente, nunca o nome."""
@@ -1131,6 +1141,95 @@ class NumeroDoSalao(Base):
                 FONE_ANA, frozenset({"15:00"}), True,
             )
         self.f.book_appointment.assert_not_called()
+
+    def sem_preferencia(self, *servicos, historico=None, **args):
+        with mock.patch.object(_historico, "_ultimos", {ANA: historico or {}}):
+            return self.chamar("fresha_ver_horarios_livres", data_inicio=self.DIA, dias=1, niveis_preco_ids=list(servicos), profissional="sem_preferencia", **args)
+
+    def test_sem_preferencia_vai_para_quem_atendeu_por_ultimo(self):
+        # A Shirley tem vaga antes, mas a última a atender foi a Maju.
+        self.eventos = [ag(f"{self.DIA}T09:00", f"{self.DIA}T12:00", prof=MAJU)]
+        texto, dados = self.sem_preferencia(CORTE, historico={SHIRLEY: "2026-01-10T10:00", MAJU: "2026-08-10T10:00"})
+        self.assertEqual(dados["profissional_id"], MAJU)
+        self.assertIn("último atendimento dela foi com a Maju", texto)
+        self.assertIn("profissional=maju", texto)
+
+    def test_ana_entra_no_que_ela_faz(self):
+        historico = {SHIRLEY: "2026-01-10T10:00", ANA_P: "2026-08-10T10:00"}
+        self.assertEqual(self.sem_preferencia(TRAT, historico=historico)[1]["profissional_id"], ANA_P)
+        # Corte a Ana não faz: vale a última que faz, e o texto não diz que foi o último atendimento.
+        texto, dados = self.sem_preferencia(CORTE, historico=historico)
+        self.assertEqual(dados["profissional_id"], SHIRLEY)
+        self.assertNotIn("último atendimento dela", texto)
+        self.assertIn("já foi atendida pela Shirley", texto)
+
+    def test_sem_historico_oferece_a_vaga_mais_proxima_entre_as_duas(self):
+        self.eventos = [ag(f"{self.DIA}T09:00", f"{self.DIA}T14:00", prof=SHIRLEY)]
+        texto, dados = self.sem_preferencia(CORTE)
+        self.assertEqual(dados["profissional_id"], MAJU)
+        self.assertIn("Sem histórico", texto)
+        self.assertIn("profissional=maju", texto)
+
+    def test_sem_historico_o_que_ja_era_da_ana_continua_com_ela(self):
+        for servico in (TRAT, FINAL, DETOX, PENTEADO):
+            self.assertEqual(self.sem_preferencia(servico)[1]["profissional_id"], ANA_P)
+
+    def test_historico_so_da_ana_nao_impede_o_corte(self):
+        self.assertIn("Sem histórico", self.sem_preferencia(CORTE, historico={ANA_P: "2026-08-10T10:00"})[0])
+
+    def test_cadastro_ilegivel_nao_impede_a_oferta(self):
+        self.f.search_clients.side_effect = RuntimeError("caiu")
+        self.assertIn("Sem histórico", self.sem_preferencia(CORTE)[0])
+
+    def test_quem_vem_junto_sem_historico_fica_com_a_shirley(self):
+        _, dados = self.sem_preferencia(CORTE, niveis_preco_ids_outras_pessoas=[[CORTE]])
+        self.assertEqual(dados["profissional_id"], SHIRLEY)
+
+    def test_marcar_exige_o_nome_da_profissional(self):
+        self.recusa("inválida", self.marcar, "14:00", CORTE, profissional="sem_preferencia")
+
+    def test_sem_preferencia_so_existe_na_consulta_do_salao(self):
+        enum = lambda salao: {
+            f["name"]: "sem_preferencia" in str(f["inputSchema"]) for f in mcp._ferramentas(salao)
+        }
+        self.assertEqual([n for n, tem in enum(True).items() if tem], ["fresha_ver_horarios_livres"])
+        self.assertFalse(any(enum(False).values()))
+
+    def test_no_numero_da_shirley_nada_muda(self):
+        d = self.chamar("fresha_ver_horarios_livres", salao=False, data_inicio=self.DIA, dias=1, niveis_preco_ids=[CORTE], profissional="sem_preferencia")
+        self.assertEqual(d[1]["profissional_id"], SHIRLEY)
+
+    def test_historico_so_conta_quem_foi_atendida_e_fica_com_o_mais_novo(self):
+        linhas = [
+            {**ag("2026-12-01T10:00", "2026-12-01T11:30", cliente=ANA, prof=SHIRLEY), "systemStatus": "COMPLETED"},
+            {**ag("2026-12-10T10:00", "2026-12-10T11:30", cliente=ANA, prof=SHIRLEY), "systemStatus": "COMPLETED"},
+            {**ag("2026-12-15T10:00", "2026-12-15T11:30", cliente=ANA, prof=MAJU), "systemStatus": "NO_SHOW"},
+        ]
+        pedidos = []
+        def listar(ini, fim, **_):
+            pedidos.append((ini, fim))
+            return [e for e in linhas if ini <= e["start"][:10] <= fim]
+        with mock.patch.object(_historico.fresha, "list_appointments", side_effect=listar):
+            self.assertEqual(_historico.ler([SHIRLEY, MAJU], date(2026, 12, 22)), {ANA: {SHIRLEY: "2026-12-10T10:00"}})
+        self.assertEqual(len(pedidos), 12)
+        self.assertEqual((pedidos[0], pedidos[1][1]), (("2026-11-22", "2026-12-22"), "2026-11-21"))
+
+    def test_codigo_de_servico_vazio_ou_errado_ensina_a_tentar_de_novo(self):
+        for codigo in ("", "  ", "999"):
+            self.recusa("fresha_listar_servicos", self.marcar, "10:30", codigo, profissional="maju")
+        self.recusa("nada foi gravado", self.marcar, "10:30", "", profissional="maju")
+
+    def test_lista_de_espera_tambem_recusa_codigo_vazio(self):
+        self.recusa(
+            "fresha_listar_servicos", mcp._call_tool, "fresha_lista_espera",
+            {"acao": "incluir", "niveis_preco_ids": [""], "profissional": "maju"}, FONE_ANA, salao=True,
+        )
+        self.f.add_to_waitlist.assert_not_called()
+
+    def test_falha_da_fresha_ao_ler_o_catalogo_nao_vira_codigo_errado(self):
+        self.f.pricing_level_info.side_effect = ValueError("GraphQL errors: fora do ar")
+        with self.assertRaisesRegex(ValueError, "GraphQL"):
+            self.marcar("10:30", CORTE, profissional="maju")
 
     def test_quem_vem_junto_nao_cabe_na_mesma_hora_com_a_maju(self):
         self.recusa("uma cliente por vez", self.vagas, CORTE, profissional="maju", niveis_preco_ids_outras_pessoas=[[CORTE]])

@@ -51,6 +51,10 @@ def list_client_services() -> list[dict]:
     return [s for s in list_services() if not is_internal_service(s["name"])]
 
 
+class NivelDesconhecido(ValueError):
+    """O código de serviço pedido não existe no catálogo."""
+
+
 def pricing_level_info(pricing_level_id: str) -> dict:
     """Duração (segundos) e preço de um nível de preço de serviço."""
     now = time.time()
@@ -69,7 +73,7 @@ def pricing_level_info(pricing_level_id: str) -> dict:
     try:
         return _services_cache["levels"][str(pricing_level_id)]
     except KeyError:
-        raise ValueError(f"Nível de preço {pricing_level_id} não encontrado em list_services().")
+        raise NivelDesconhecido(f"Nível de preço {pricing_level_id} não encontrado em list_services().")
 
 
 def _split_time(hhmm: str) -> tuple[int, int]:
