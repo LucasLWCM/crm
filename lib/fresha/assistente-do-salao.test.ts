@@ -47,6 +47,20 @@ describe("assistente do salão", () => {
     }
   });
 
+  it("corte infantil: no número da Shirley, menor de 8 anos vai para a equipe, sem recusa", () => {
+    expect(daShirley).toMatch(/Menor de 8 anos:[^\n]*request_human_handoff[^\n]*Normalmente a Shirley não corta nessa idade/);
+    expect(daShirley).toMatch(/## 7[\s\S]*criança menor de 8 anos/);
+    expect(daShirley).not.toMatch(/Maju[^\n]*criança|criança[^\n]*Maju/i);
+  });
+
+  it("corte infantil: no salão é com a Maju, em qualquer idade, e não vai para a equipe", () => {
+    const texto = promptDoSalao(daShirley);
+    expect(texto).toMatch(/Corte infantil:[^\n]*todas as idades[^\n]*Maju/);
+    expect(texto).not.toMatch(/Atendemos criança a partir de 8|Criança só a partir de 8|Menor de 8 anos:|corte para criança menor/i);
+    // A base de conhecimento é lida pelas duas: não pode dizer que o salão recusa.
+    expect(script).not.toMatch(/Menores de 8 anos ela não atende/);
+  });
+
   it("texto de origem mudou: para, em vez de sair pela metade", () => {
     expect(() => promptDoSalao(daShirley.replace("ESCOPO EXCLUSIVO", "ESCOPO"))).toThrow(/Trecho não encontrado/);
   });
